@@ -106,12 +106,14 @@
   /* v399: свободное место над трекерами уменьшено — .res-top padding-top
      36px -> 8px; цифры урона (delta) при этом вылезают за верхний край
      карточки и рисуются поверх панели справок над рамкой. */
-  .res-top { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; margin-bottom:16px; padding-top:8px; }
+  .res-top { position:relative; display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; margin-bottom:16px; padding-top:8px; }
   .hp-ring { display:flex; flex-direction:column; align-items:center; gap:6px; }
   .ring-wrap { position:relative; width:150px; height:150px; }
   .ring-wrap svg { width:150px; height:150px; transform:rotate(-90deg); display:block; }
   .ring-track { fill:none; stroke:var(--line); stroke-width:11; }
   .ring-fill { fill:none; stroke:var(--good); stroke-width:11; stroke-linecap:round; transition:stroke-dashoffset .25s ease, stroke .25s ease; }
+  /* v419: овершилд — вторая, внешняя дуга: тоньше (4px) и голубая; доля от max HP. */
+  .ring-os { fill:none; stroke:#4dabf7; stroke-width:4; stroke-linecap:round; transition:stroke-dashoffset .25s ease; }
   /* v273: cumulative delta tracker (click counter) above the HP ring and the
      heat thermometer — like the hp-tracker demo: each +/- click adds to the
      cumulative delta, slam on every update, pop on structure/stress loss,
@@ -131,6 +133,7 @@
   .delta-val.heat-up { color:var(--accent); }
   .delta-val.heat-down { color:var(--good); }
   .delta-val.neutral { color:var(--dim); }
+  .delta-val.overshield { color:var(--accent2); }
   .delta-sub { font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:.6px; flex-shrink:0; color:var(--accent); text-shadow:0 2px 8px rgba(0,0,0,.85); display:none; }
   .delta-sub::before { content:'·'; margin:0 6px; color:var(--dim); }
   .delta-sub.active { display:block; }
@@ -151,6 +154,11 @@
   .ring-minus, .ring-plus { position:absolute; top:50%; transform:translateY(-50%); width:25px; height:88px; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:700; color:rgba(255,255,255,.85); text-shadow:0 1px 3px rgba(0,0,0,.8); cursor:pointer; z-index:2; -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; user-select:none; touch-action:none; }
   .ring-minus { left:15px; padding-left:3px; border-right:1px solid var(--line); }
   .ring-plus { right:15px; padding-right:3px; border-left:1px solid var(--line); }
+  /* v419: овершилд — круглая голубая кнопка + в зазоре между кольцом HP и термометром (абсолютная, в .res-top — лейаут не меняется); подпись temp: N внутри кольца над HP. */
+  .ring-temp { position:absolute; top:28px; left:0; right:0; text-align:center; font-size:12px; font-weight:700; color:var(--accent2); pointer-events:none; }
+  .os-plus { position:absolute; left:50%; top:62%; transform:translate(-50%,-50%); width:44px; height:44px; border-radius:50%; background:var(--accent2); color:#fff; font-size:26px; font-weight:700; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:2; box-shadow:0 2px 8px rgba(0,0,0,.5); -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; user-select:none; touch-action:none; }
+  .os-plus:active { transform:translate(-50%,-50%) scale(.92); }
+  .delta-os { top:0; bottom:auto; }
   .heat-thermo { position:relative; display:flex; flex-direction:row; align-items:center; justify-content:center; gap:5px; }
   .thermo { position:relative; width:58px; height:150px; border:2px solid var(--line); border-radius:999px; background:var(--panel2); overflow:hidden; }
   .thermo-fill { position:absolute; left:0; right:0; bottom:0; height:0%; background:linear-gradient(to top,#e8590c,#ffd43b); transition:height .25s ease; transform-origin:bottom; }
@@ -878,16 +886,17 @@
             <svg viewBox="0 0 140 140" aria-hidden="true">
               <circle class="ring-track" cx="70" cy="70" r="58"/>
               <circle class="ring-fill" id="hpRingFill" cx="70" cy="70" r="58"/>
+              <circle class="ring-os" id="hpRingOs" cx="70" cy="70" r="67"/>
             </svg>
             <div class="delta-container" id="deltaHpContainer">
               <div class="delta-val" id="deltaHpVal">0 hp</div>
               <div class="delta-sub" id="deltaHpSub">−1 Structure</div>
             </div>
             <div class="ring-minus" onpointerdown="holdStart('mech.hp',-1,event)" onpointerup="holdStop()" onpointerleave="holdStop()" onpointercancel="holdStop()" oncontextmenu="return false" role="button" aria-label="HP минус">−</div>
-            <div class="ring-val"><div class="ring-main"><div class="val" id="v-mech.hp">10</div><button class="stat-label ring-hp" type="button">hp</button></div><div class="ring-max" id="max-mech.hp" onclick="showStatRef('hp')">max: 10</div></div>
+            <div class="ring-val"><div class="ring-temp" id="ringTemp" style="display:none">temp: 0</div><div class="ring-main"><div class="val" id="v-mech.hp">10</div><button class="stat-label ring-hp" type="button">hp</button></div><div class="ring-max" id="max-mech.hp" onclick="showStatRef('hp')">max: 10</div></div>
             <div class="ring-plus" onpointerdown="holdStart('mech.hp',1,event)" onpointerup="holdStop()" onpointerleave="holdStop()" onpointercancel="holdStop()" oncontextmenu="return false" role="button" aria-label="HP плюс">+</div>
           </div>
-          <input type="hidden" data-f="mech.hp" value="10"><input type="hidden" data-f="mech.hpMax" value="10">
+          <input type="hidden" data-f="mech.hp" value="10"><input type="hidden" data-f="mech.hpMax" value="10"><input type="hidden" data-f="mech.overshield" value="0">
         </div>
         <div class="heat-thermo">
           <span class="dz-label">DANGER</span>
@@ -904,6 +913,11 @@
           </div>
           <span class="dz-label">ZONE</span>
           <input type="hidden" data-f="mech.heat" value="0"><input type="hidden" data-f="mech.heatMax" value="6">
+        </div>
+        <div class="os-plus" onpointerdown="holdStart('mech.overshield',1,event)" onpointerup="holdStop()" onpointerleave="holdStop()" onpointercancel="holdStop()" oncontextmenu="return false" role="button" aria-label="Овершилд плюс">+</div>
+        <div class="delta-container delta-os" id="deltaOsContainer">
+          <div class="delta-val" id="deltaOsVal">0</div>
+          <div class="delta-sub" id="deltaOsSub"></div>
         </div>
       </div>
       <div class="status-tags" id="statusTags"></div>
@@ -1300,7 +1314,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v418</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v419</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -1814,7 +1828,7 @@ STR.pilot_gear_title = {ru:'Снаряжение из базы', en:'Pilot equip
 
 const DEFAULTS = {
   pilot: { name:'Алёша Попович', callsign:'', grit:0, background:'', hp:6, hpMax:6, hull:0, agility:0, systems:0, engineering:0, licenses:[], licensesNote:'', coreBonuses:[], loadouts:[], activeLoadout:0, specialEquipment:{}, compconSource:null, compconSelectedMechId:'' },
-  mech: { name:'', frame:'Everest', size:1, speed:4, hp:10, hpMax:10, structure:4, structureMax:4, stress:4, stressMax:4, heat:0, heatMax:6, repairs:5, repairsMax:5, overcharge:0, coreUsed:0, armor:0, evasion:8, edef:8, sensors:10, attack:0, saveTarget:10, tech:0, sp:6, coreSystem:'Hyperspec Fuel Injector', coreDesc:'Active — Power Up (Protocol, Encounter): For the rest of this scene, you gain +1 Accuracy on all attacks, checks, and saves; additionally, 1/turn, you can Boost as a free action.', traits:'Initiative: 1/scene the Everest may take any quick action as a free action.\n\nReplaceable Parts: While resting, the Everest can be repaired at a rate of 1 Repair per 1 structure damage, instead of 2 Repairs.', notes:'' },
+  mech: { name:'', frame:'Everest', size:1, speed:4, hp:10, hpMax:10, overshield:0, structure:4, structureMax:4, stress:4, stressMax:4, heat:0, heatMax:6, repairs:5, repairsMax:5, overcharge:0, coreUsed:0, armor:0, evasion:8, edef:8, sensors:10, attack:0, saveTarget:10, tech:0, sp:6, coreSystem:'Hyperspec Fuel Injector', coreDesc:'Active — Power Up (Protocol, Encounter): For the rest of this scene, you gain +1 Accuracy on all attacks, checks, and saves; additionally, 1/turn, you can Boost as a free action.', traits:'Initiative: 1/scene the Everest may take any quick action as a free action.\n\nReplaceable Parts: While resting, the Everest can be repaired at a rate of 1 Repair per 1 structure damage, instead of 2 Repairs.', notes:'' },
   triggers: [],
   talents: [],
   mounts: [
@@ -2844,22 +2858,24 @@ function holdStop(){
 }
 const deltaTrack = {
   hp: { delta: 0, lost: 0, t: null },
-  heat: { delta: 0, lost: 0, t: null }
+  heat: { delta: 0, lost: 0, t: null },
+  os: { delta: 0, lost: 0, t: null }
 };
 function bumpDelta(kind, d, lost){
   const tr = deltaTrack[kind];
-  const cont = document.getElementById(kind === 'hp' ? 'deltaHpContainer' : 'deltaHeatContainer');
-  const valEl = document.getElementById(kind === 'hp' ? 'deltaHpVal' : 'deltaHeatVal');
-  const subEl = document.getElementById(kind === 'hp' ? 'deltaHpSub' : 'deltaHeatSub');
+  const cont = document.getElementById(kind === 'hp' ? 'deltaHpContainer' : kind === 'heat' ? 'deltaHeatContainer' : 'deltaOsContainer');
+  const valEl = document.getElementById(kind === 'hp' ? 'deltaHpVal' : kind === 'heat' ? 'deltaHeatVal' : 'deltaOsVal');
+  const subEl = document.getElementById(kind === 'hp' ? 'deltaHpSub' : kind === 'heat' ? 'deltaHeatSub' : 'deltaOsSub');
   if (!tr || !cont || !valEl || !subEl) return;
   tr.delta += d;
   const lostBefore = tr.lost;
   tr.lost += lost;
-  const unit = kind === 'hp' ? 'hp' : 'heat';
-  valEl.textContent = (tr.delta > 0 ? '+' : tr.delta < 0 ? '−' : '') + Math.abs(tr.delta) + ' ' + unit;
-  ['damage', 'heal', 'neutral', 'heat-up', 'heat-down', 'delta-slam'].forEach(function(c){ valEl.classList.remove(c); });
+  const unit = kind === 'hp' ? 'hp' : kind === 'heat' ? 'heat' : '';
+  valEl.textContent = (tr.delta > 0 ? '+' : tr.delta < 0 ? '−' : '') + Math.abs(tr.delta) + (unit ? ' ' + unit : '');
+  ['damage', 'heal', 'neutral', 'heat-up', 'heat-down', 'overshield', 'delta-slam'].forEach(function(c){ valEl.classList.remove(c); });
   if (kind === 'hp') valEl.classList.add(tr.delta < 0 ? 'damage' : tr.delta > 0 ? 'heal' : 'neutral');
-  else valEl.classList.add(tr.delta > 0 ? 'heat-up' : tr.delta < 0 ? 'heat-down' : 'neutral');
+  else if (kind === 'heat') valEl.classList.add(tr.delta > 0 ? 'heat-up' : tr.delta < 0 ? 'heat-down' : 'neutral');
+  else valEl.classList.add('overshield');
   void valEl.offsetWidth;
   valEl.classList.add('delta-slam');
   if (tr.lost > 0){
@@ -2888,6 +2904,20 @@ function bumpDelta(kind, d, lost){
   }, DELTA_HIDE_MS);
 }
 function step(path, d){
+  // v419: овершилд — отдельная ветка: у него нет максимума, а step() с max=undefined дал бы NaN.
+  if (path === 'mech.overshield'){
+    const old = get('mech.overshield')||0;
+    const v = Math.max(0, old + d);
+    set('mech.overshield', v); save(); renderCounters();
+    if (v !== old) bumpDelta('os', d, 0);
+    return;
+  }
+  // v419: минус HP сначала снимает овершилд, пока он есть (урон идёт в овершилд, потом в HP).
+  if (path === 'mech.hp' && d < 0 && (get('mech.overshield')||0) > 0){
+    set('mech.overshield', (get('mech.overshield')||0) - 1); save(); renderCounters();
+    bumpDelta('os', -1, 0);
+    return;
+  }
   const max = get(path+'Max');
   const old = get(path)||0;
   let v = old + d;
@@ -4137,6 +4167,17 @@ function renderCounters(){
     const rw = document.getElementById('hpRingWrap');
     if (rw) rw.classList.toggle('crit', m ? v / m <= 0.25 : v <= 0);
   }
+  // v419: овершилд — внешняя тонкая голубая дуга (доля от max HP, кап — полный круг) + подпись temp: N в кольце.
+  const osRing = document.getElementById('hpRingOs');
+  const os = get('mech.overshield')||0;
+  if (osRing){
+    const m2 = get('mech.hpMax');
+    const Co = 2 * Math.PI * 67;
+    osRing.style.strokeDasharray = Co;
+    osRing.style.strokeDashoffset = Co * (1 - (m2 ? Math.min(1, Math.max(0, os) / m2) : 0));
+  }
+  const rt = document.getElementById('ringTemp');
+  if (rt){ rt.textContent = 'temp: ' + os; rt.style.display = os > 0 ? '' : 'none'; }
   const htFill = document.getElementById('heatThermoFill');
   if (htFill) {
     const v = get('mech.heat'), m = get('mech.heatMax');
@@ -6964,7 +7005,7 @@ function applyPreset(id){
   S = st;
   recalcDerived();
   // HP/тепло/ремонты — полные, как у нового меха.
-  set('mech.hp', get('mech.hpMax')); set('mech.structure', get('mech.structureMax')); set('mech.stress', get('mech.stressMax')); set('mech.heat', 0); set('mech.repairs', get('mech.repairsMax')); set('pilot.hp', get('pilot.hpMax'));
+  set('mech.hp', get('mech.hpMax')); set('mech.structure', get('mech.structureMax')); set('mech.stress', get('mech.stressMax')); set('mech.heat', 0); set('mech.repairs', get('mech.repairsMax')); set('pilot.hp', get('pilot.hpMax')); set('mech.overshield', 0);
   save(); renderLists(); renderCounters(); updateCompleteness();
   closeStart();
   showTab('mech');
@@ -6983,7 +7024,7 @@ function applyBlank(){
   st.settings.startChosen = true;
   S = st;
   recalcDerived();
-  set('mech.hp', get('mech.hpMax')); set('mech.structure', get('mech.structureMax')); set('mech.stress', get('mech.stressMax')); set('mech.heat', 0); set('mech.repairs', get('mech.repairsMax')); set('pilot.hp', get('pilot.hpMax'));
+  set('mech.hp', get('mech.hpMax')); set('mech.structure', get('mech.structureMax')); set('mech.stress', get('mech.stressMax')); set('mech.heat', 0); set('mech.repairs', get('mech.repairsMax')); set('pilot.hp', get('pilot.hpMax')); set('mech.overshield', 0);
   save(); renderLists(); renderCounters(); updateCompleteness();
   closeStart();
   showTab('mech');
@@ -7036,7 +7077,7 @@ function updateCompleteness(){
 function fullRepair(){
   if (!confirm(L('u256'))) return;
   ['mech.hp','mech.structure','mech.stress','mech.heat','mech.repairs'].forEach(p=>set(p, get(p+'Max')));
-  set('mech.heat', 0); set('mech.coreUsed', 0); set('mech.overcharge', 0); S.statuses = [];
+  set('mech.heat', 0); set('mech.coreUsed', 0); set('mech.overcharge', 0); set('mech.overshield', 0); S.statuses = [];
   S.systems.forEach(s=>{ s.destroyed = false; const lim = sysLim(s); if (lim > 0) s.left = lim; else if (sysLimUnknown(s)) s.left = 0; });
   S.mounts.forEach(m=>m.weapons.forEach(w=>{ w.destroyed = false; const lim = weapLim(w); if (lim > 0) w.left = lim; else if (weapLimUnknown(w)) w.left = 0; if (weapLoading(w)) w.loaded = true; const pd = weapProfDef(w); if (pd && typeof pd.resetOnRepair === 'number') w.prof = pd.resetOnRepair; })); // v309: ZF4 → 1 заряд, Кубик Апокалипсиса → 4
   S.talents.forEach(t=>{ const dc = diceFor(t); if (dc) t.dice = dc.defVal; });
@@ -7048,7 +7089,7 @@ function fullRepair(){
 // Down and Out. Оверчардж и Core Power отдых НЕ трогает (u054).
 function applyRest(){
   if (!confirm(L('rest_confirm'))) return;
-  set('mech.heat', 0);
+  set('mech.heat', 0); set('mech.overshield', 0);
   S.statuses = [];
   const max = get('pilot.hpMax');
   set('pilot.hp', Math.min(max, get('pilot.hp') + Math.ceil(max / 2)));
