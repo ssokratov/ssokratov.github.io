@@ -156,7 +156,7 @@
   .ring-plus { right:15px; padding-right:3px; border-left:1px solid var(--line); }
   /* v420: овершилд — круглая кнопка в зазоре у подножия кольца HP (top 88%): тёмный диск, внутри щит с плюсом; v421: градиент щита голубой (#a5d8ff → #4dabf7 → #1971c2). */
   .ring-temp { position:absolute; top:28px; left:0; right:0; text-align:center; font-size:12px; font-weight:700; color:var(--accent2); pointer-events:none; }
-  .os-plus { position:absolute; left:50%; top:88%; transform:translate(-50%,-50%); width:44px; height:44px; border-radius:50%; background:radial-gradient(circle at 50% 35%, #2b333f, #171c24); display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:2; box-shadow:0 2px 8px rgba(0,0,0,.5); -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; user-select:none; touch-action:none; }
+  .os-plus { position:absolute; left:calc(50% + 6px); top:calc(88% - 6px); transform:translate(-50%,-50%); width:44px; height:44px; border-radius:50%; background:radial-gradient(circle at 50% 35%, #2b333f, #171c24); display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:2; box-shadow:0 2px 8px rgba(0,0,0,.5); -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; user-select:none; touch-action:none; }
   .os-plus svg { width:34px; height:34px; display:block; }
   .os-plus:active { transform:translate(-50%,-50%) scale(.92); }
   .delta-os { top:0; bottom:auto; }
@@ -894,7 +894,7 @@
               <div class="delta-sub" id="deltaHpSub">−1 Structure</div>
             </div>
             <div class="ring-minus" onpointerdown="holdStart('mech.hp',-1,event)" onpointerup="holdStop()" onpointerleave="holdStop()" onpointercancel="holdStop()" oncontextmenu="return false" role="button" aria-label="HP минус">−</div>
-            <div class="ring-val"><div class="ring-temp" id="ringTemp" style="display:none">temp: 0</div><div class="ring-main"><div class="val" id="v-mech.hp">10</div><button class="stat-label ring-hp" type="button">hp</button></div><div class="ring-max" id="max-mech.hp" onclick="showStatRef('hp')">max: 10</div></div>
+            <div class="ring-val"><div class="ring-temp" id="ringTemp" style="display:none">over: 0</div><div class="ring-main"><div class="val" id="v-mech.hp">10</div><button class="stat-label ring-hp" type="button">hp</button></div><div class="ring-max" id="max-mech.hp" onclick="showStatRef('hp')">max: 10</div></div>
             <div class="ring-plus" onpointerdown="holdStart('mech.hp',1,event)" onpointerup="holdStop()" onpointerleave="holdStop()" onpointercancel="holdStop()" oncontextmenu="return false" role="button" aria-label="HP плюс">+</div>
           </div>
           <input type="hidden" data-f="mech.hp" value="10"><input type="hidden" data-f="mech.hpMax" value="10"><input type="hidden" data-f="mech.overshield" value="0">
@@ -1315,7 +1315,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v421</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v422</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -4168,7 +4168,7 @@ function renderCounters(){
     const rw = document.getElementById('hpRingWrap');
     if (rw) rw.classList.toggle('crit', m ? v / m <= 0.25 : v <= 0);
   }
-  // v419: овершилд — внешняя тонкая голубая дуга (доля от max HP, кап — полный круг) + подпись temp: N в кольце.
+  // v419: овершилд — внешняя тонкая голубая дуга (доля от max HP, кап — полный круг) + подпись over: N в кольце.
   const osRing = document.getElementById('hpRingOs');
   const os = get('mech.overshield')||0;
   if (osRing){
@@ -4178,7 +4178,7 @@ function renderCounters(){
     osRing.style.strokeDashoffset = Co * (1 - (m2 ? Math.min(1, Math.max(0, os) / m2) : 0));
   }
   const rt = document.getElementById('ringTemp');
-  if (rt){ rt.textContent = 'temp: ' + os; rt.style.display = os > 0 ? '' : 'none'; }
+  if (rt){ rt.textContent = 'over: ' + os; rt.style.display = os > 0 ? '' : 'none'; }
   const htFill = document.getElementById('heatThermoFill');
   if (htFill) {
     const v = get('mech.heat'), m = get('mech.heatMax');
