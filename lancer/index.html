@@ -1315,7 +1315,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v422</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v423</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -2862,6 +2862,25 @@ const deltaTrack = {
   heat: { delta: 0, lost: 0, t: null },
   os: { delta: 0, lost: 0, t: null }
 };
+// v423: one place that (re)arms a delta's hide timer — a new tap clears
+// the old timer and starts a fresh DELTA_HIDE_MS.
+function refreshDeltaTimer(kind){
+  const tr = deltaTrack[kind];
+  const cont = document.getElementById(kind === 'hp' ? 'deltaHpContainer' : kind === 'heat' ? 'deltaHeatContainer' : 'deltaOsContainer');
+  const subEl = document.getElementById(kind === 'hp' ? 'deltaHpSub' : kind === 'heat' ? 'deltaHeatSub' : 'deltaOsSub');
+  if (!tr || !cont || !subEl) return;
+  clearTimeout(tr.t);
+  tr.t = setTimeout(function(){
+    cont.classList.remove('visible');
+    setTimeout(function(){
+      if (!cont.classList.contains('visible')){
+        tr.delta = 0; tr.lost = 0;
+        subEl.classList.remove('active');
+        subEl.classList.remove('delta-pop');
+      }
+    }, 250);
+  }, DELTA_HIDE_MS);
+}
 function bumpDelta(kind, d, lost){
   const tr = deltaTrack[kind];
   const cont = document.getElementById(kind === 'hp' ? 'deltaHpContainer' : kind === 'heat' ? 'deltaHeatContainer' : 'deltaOsContainer');
@@ -2892,17 +2911,15 @@ function bumpDelta(kind, d, lost){
     subEl.classList.remove('delta-pop');
   }
   cont.classList.add('visible');
-  clearTimeout(tr.t);
-  tr.t = setTimeout(function(){
-    cont.classList.remove('visible');
-    setTimeout(function(){
-      if (!cont.classList.contains('visible')){
-        tr.delta = 0; tr.lost = 0;
-        subEl.classList.remove('active');
-        subEl.classList.remove('delta-pop');
-      }
-    }, 250);
-  }, DELTA_HIDE_MS);
+  refreshDeltaTimer(kind);
+  // v423: a tap on HP also refreshes the Overshield delta timer, so the
+  // +N OVERSHIELD text does not fade out while the player keeps tapping
+  // HP next to it. Only the timer moves — the text and the slam stay
+  // untouched.
+  if (kind === 'hp'){
+    const osCont = document.getElementById('deltaOsContainer');
+    if (osCont && osCont.classList.contains('visible')) refreshDeltaTimer('os');
+  }
 }
 function step(path, d){
   // v419: овершилд — отдельная ветка: у него нет максимума, а step() с max=undefined дал бы NaN.
