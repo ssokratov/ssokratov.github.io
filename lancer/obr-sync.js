@@ -22,24 +22,29 @@
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 
 const OBR_META_PREFIX = 'lancer-tracker/p/';
+// The modal id must match action.html (MODAL_ID) — the close button on the
+// Rules tab calls OBR.modal.close with it.
+const OBR_MODAL_ID = 'lancer-tracker/modal';
 
 if (OBR.isAvailable) {
-  OBR.onReady(() => { initObrSync().catch(() => { setBadge(false); }); });
+  OBR.onReady(() => { initObrSync().catch(() => { setObrStatus(false); }); });
 }
 
-let obrBadge = null;
-function setBadge(ok, name){
+// No-op outside Owlbear; initObrSync replaces it with the real closer.
+window.obrCloseTracker = function(){};
+// v431: no floating badge anymore (it got in the way on phones) — the sync
+// status lives in the Owlbear block on the Rules tab (#obrBlock), unhidden
+// by the sync module only when embedded in Owlbear.
+function setObrStatus(ok, name){
   try {
-    if (!obrBadge){
-      obrBadge = document.createElement('div');
-      obrBadge.id = 'obrSyncBadge';
-      obrBadge.style.cssText = 'position:fixed;right:8px;bottom:72px;z-index:9999;font:700 11px Roboto,sans-serif;padding:4px 8px;border-radius:20px;background:rgba(23,28,36,.85);border:1px solid #2c3542;pointer-events:none;';
-      document.body.appendChild(obrBadge);
-    }
-    obrBadge.innerHTML = ok
-      ? '<span style="color:#51cf66">●</span> OBR synced' + (name ? ' · ' + escapeHtml(name) : '')
-      : '<span style="color:#ff6b6b">●</span> OBR offline';
-  } catch (e){ /* badge must never break the tracker */ }
+    const block = document.getElementById('obrBlock');
+    const line = document.getElementById('obrStatusLine');
+    if (!block || !line) return;
+    block.style.display = '';
+    line.innerHTML = ok
+      ? '<span class="ok">●</span> Owlbear: синк включён' + (name ? ' · ' + escapeHtml(name) : '')
+      : '<span class="bad">●</span> Owlbear: нет связи';
+  } catch (e){ /* status must never break the tracker */ }
 }
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -70,8 +75,8 @@ async function initObrSync(){
   async function pushNow(){
     try {
       await OBR.room.setMetadata({ [myKey]: payload() });
-      setBadge(true, myName);
-    } catch (e){ setBadge(false, myName); }
+      setObrStatus(true, myName);
+    } catch (e){ setObrStatus(false, myName); }
   }
   function applyRemote(data){
     if (!data || data.updatedBy === me) return;
@@ -84,7 +89,7 @@ async function initObrSync(){
       if (typeof data.overshield === 'number') set('mech.overshield', Math.max(0, data.overshield));
       if (Array.isArray(data.statuses)) S.statuses = data.statuses.filter(n => STATUS_INFO[n]);
       save(); renderCounters(); renderLists();
-      setBadge(true, myName);
+      setObrStatus(true, myName);
     } finally { applyingRemote = false; }
   }
 
@@ -94,7 +99,10 @@ async function initObrSync(){
   window.save = function(){ origSave(); pushSoon(); };
 
   OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey]); });
-  setBadge(true, myName);
+  // The Rules tab close button ("← Вернуться в Owlbear") — fullscreen
+  // modals have no native close affordance, so the tracker closes itself.
+  window.obrCloseTracker = function(){ OBR.modal.close(OBR_MODAL_ID).catch(() => {}); };
+  setObrStatus(true, myName);
   // The sheet in front of the player is the truth at open.
   setTimeout(pushNow, 1000);
 }
