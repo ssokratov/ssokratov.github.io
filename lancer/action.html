@@ -11,12 +11,13 @@
 </style>
 </head>
 <body>
-<p id="msg">Открываю трекер на весь экран…</p>
+<p id="msg">Трекер Lancer откроется на весь экран.</p>
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
-// v427: trampoline — the action popover cannot go fullscreen on a phone,
-// so it opens the tracker as a fullscreen modal instead (OBR.modal fullScreen).
+// v433: NO auto-open — the popover page loads on every room load while the
+// extension is enabled, so an onReady openTracker() fired the fullscreen
+// modal on every reload. The tracker opens only on an explicit tap now.
 const MODAL_ID = 'lancer-tracker/modal';
 async function openTracker(){
   try {
@@ -26,7 +27,6 @@ async function openTracker(){
     document.getElementById('msg').textContent = 'Не удалось открыть трекер: ' + (e && e.message ? e.message : e);
   }
 }
-OBR.onReady(() => { openTracker(); });
 document.getElementById('openBtn').addEventListener('click', openTracker);
 </script>
 </body>
