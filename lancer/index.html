@@ -1315,7 +1315,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v424</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v425</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -2890,7 +2890,10 @@ function bumpDelta(kind, d, lost){
   tr.delta += d;
   const lostBefore = tr.lost;
   tr.lost += lost;
-  const unit = kind === 'hp' ? 'hp' : kind === 'heat' ? 'heat' : 'overshield';
+  // v425: урон всегда читается как damage («−8 damage»), а не «−8 hp» —
+  // ДМ называет число урона, а не то, куда оно легло. Плюсы как раньше:
+  // лечение «+N hp», набор овершилда «+N overshield».
+  const unit = kind === 'hp' ? (tr.delta < 0 ? 'damage' : 'hp') : kind === 'heat' ? 'heat' : 'overshield';
   valEl.textContent = (tr.delta > 0 ? '+' : tr.delta < 0 ? '−' : '') + Math.abs(tr.delta) + (unit ? ' ' + unit : '');
   ['damage', 'heal', 'neutral', 'heat-up', 'heat-down', 'overshield', 'delta-slam'].forEach(function(c){ valEl.classList.remove(c); });
   if (kind === 'hp') valEl.classList.add(tr.delta < 0 ? 'damage' : tr.delta > 0 ? 'heal' : 'neutral');
@@ -2931,9 +2934,11 @@ function step(path, d){
     return;
   }
   // v419: минус HP сначала снимает овершилд, пока он есть (урон идёт в овершилд, потом в HP).
+  // v425: поглощённый овершилдом урон тоже считается в дельту HP («−N damage»),
+  // отдельного «−N overshield» больше нет — ДМ называет общий урон.
   if (path === 'mech.hp' && d < 0 && (get('mech.overshield')||0) > 0){
     set('mech.overshield', (get('mech.overshield')||0) - 1); save(); renderCounters();
-    bumpDelta('os', -1, 0);
+    bumpDelta('hp', -1, 0);
     return;
   }
   const max = get(path+'Max');
