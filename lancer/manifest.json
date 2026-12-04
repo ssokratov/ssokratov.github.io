@@ -1,1 +1,1 @@
-{"action":{"height":600,"icon":"icon.svg","title":"Lancer Tracker","url":"action.html","width":400},"author":"Sergei Sokratov","manifest_version":1,"name":"Lancer Tracker","version":"1.0.0"}
+{"action":{"height":600,"icon":"icon.svg","popover":"action.html","title":"Lancer Tracker","width":400},"author":"Sergei Sokratov","manifest_version":1,"name":"Lancer Tracker","version":"1.0.0"}
