@@ -10,8 +10,11 @@
 //   players writing at once cannot wipe each other (same pattern as the
 //   Grindstone OBR extension). setMetadata merges keys, it does not
 //   replace the whole room metadata.
-//   payload: { hp, maxHp, structure, overshield, statuses[], pilot, mech,
-//              playerName, updatedAt, updatedBy }
+//   payload: { hp, maxHp, pilotHp, pilotMaxHp, structure, maxStructure,
+//              stress, maxStress, heat, heatMax, overshield, evasion,
+//              edefense, armor, statuses[], pilot, mech, playerName,
+//              updatedAt, updatedBy } — the party roster in action.html
+//              reads the same payload, so it grows with the tracker.
 //   local -> room: save() is wrapped — every mutation (HP tap, status
 //   toggle, ...) pushes, debounced 300ms for hold-to-repeat.
 //   room -> local: onMetadataChange applies a payload for my key when it
@@ -61,7 +64,14 @@ async function initObrSync(){
   function payload(){
     return {
       hp: get('mech.hp'), maxHp: get('mech.hpMax'),
-      structure: get('mech.structure'), overshield: get('mech.overshield') || 0,
+      pilotHp: get('pilot.hp'), pilotMaxHp: get('pilot.hpMax'),
+      structure: get('mech.structure'), maxStructure: get('mech.structureMax'),
+      // v434: mech Stress is reactor stress (how much stress damage the
+      // mech can take before reactor meltdown) — NOT the KTB bonds stress.
+      stress: get('mech.stress'), maxStress: get('mech.stressMax'),
+      heat: get('mech.heat'), heatMax: get('mech.heatMax'),
+      overshield: get('mech.overshield') || 0,
+      evasion: get('mech.evasion'), edefense: get('mech.edef'), armor: get('mech.armor'),
       statuses: [...(S.statuses || [])],
       pilot: (S.pilot && S.pilot.name) || '', mech: (S.mech && S.mech.name) || '',
       playerName: myName, updatedAt: Date.now(), updatedBy: me
@@ -85,7 +95,10 @@ async function initObrSync(){
     applyingRemote = true;
     try {
       if (typeof data.hp === 'number') set('mech.hp', Math.max(0, data.hp));
+      if (typeof data.pilotHp === 'number') set('pilot.hp', Math.max(0, data.pilotHp));
       if (typeof data.structure === 'number') set('mech.structure', data.structure);
+      if (typeof data.stress === 'number') set('mech.stress', data.stress);
+      if (typeof data.heat === 'number') set('mech.heat', Math.max(0, data.heat));
       if (typeof data.overshield === 'number') set('mech.overshield', Math.max(0, data.overshield));
       if (Array.isArray(data.statuses)) S.statuses = data.statuses.filter(n => STATUS_INFO[n]);
       save(); renderCounters(); renderLists();

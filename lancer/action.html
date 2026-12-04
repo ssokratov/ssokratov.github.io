@@ -5,20 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lancer Tracker — Owlbear</title>
 <style>
-  body { margin:0; background:#171c24; color:#e8ecf1; font:16px/1.4 Roboto, sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; text-align:center; padding:16px; box-sizing:border-box; }
-  button { background:#ffb000; color:#171c24; border:0; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-top:12px; }
-  p { margin:0; }
+  body { margin:0; background:#171c24; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; padding:12px; box-sizing:border-box; }
+  #openBtn { display:block; width:100%; background:#ffb000; color:#171c24; border:0; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-bottom:8px; }
+  #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
+  .player { border:1px solid #2c3542; border-radius:8px; padding:8px 10px; margin-bottom:8px; background:#1e2530; }
+  .player-name { font-weight:700; margin-bottom:6px; }
+  .player-name span { color:#9aa7b5; font-weight:400; }
+  .stats { display:flex; flex-wrap:wrap; gap:6px; }
+  .stat { background:#171c24; border:1px solid #2c3542; border-radius:6px; padding:3px 7px; font-size:13px; white-space:nowrap; }
+  .stat b { color:#ffb000; }
+  .stat span { color:#9aa7b5; font-size:11px; margin-right:4px; }
+  .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
 </head>
 <body>
-<p id="msg">Трекер Lancer откроется на весь экран.</p>
 <button type="button" id="openBtn">Открыть трекер</button>
+<p id="msg">Трекер откроется на весь экран.</p>
+<div id="roster"></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v434: the action popover is the party roster — one card per player, read
+// live from room metadata (lancer-tracker/p/*). The "Открыть трекер" button
+// stays on top so it is always within reach, including on phones.
 // v433: NO auto-open — the popover page loads on every room load while the
-// extension is enabled, so an onReady openTracker() fired the fullscreen
-// modal on every reload. The tracker opens only on an explicit tap now.
+// extension is enabled, so an onReady openTracker() would fire the modal.
 const MODAL_ID = 'lancer-tracker/modal';
+const OBR_META_PREFIX = 'lancer-tracker/p/';
 async function openTracker(){
   try {
     await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
@@ -28,6 +40,44 @@ async function openTracker(){
   }
 }
 document.getElementById('openBtn').addEventListener('click', openTracker);
+
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+function pair(v, m){ return (typeof v === 'number' && typeof m === 'number') ? v + '/' + m : (typeof v === 'number' ? String(v) : '—'); }
+function num(v){ return (typeof v === 'number') ? String(v) : '—'; }
+function stat(label, value){ return '<span class="stat"><span>' + label + '</span><b>' + value + '</b></span>'; }
+function renderRoster(metadata){
+  const el = document.getElementById('roster');
+  const players = Object.keys(metadata || {})
+    .filter(k => k.startsWith(OBR_META_PREFIX))
+    .map(k => metadata[k])
+    .filter(d => d && typeof d === 'object')
+    .sort((a, b) => String(a.pilot || a.playerName || '').localeCompare(String(b.pilot || b.playerName || '')));
+  if (!players.length){
+    el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
+    return;
+  }
+  el.innerHTML = players.map(d => {
+    const name = esc(d.pilot || d.playerName || 'Пилот');
+    const mech = esc(d.mech || '');
+    return '<div class="player"><div class="player-name">' + name + (mech ? ' <span>· ' + mech + '</span>' : '') + '</div><div class="stats">'
+      + stat('HP', pair(d.hp, d.maxHp))
+      + stat('HP пилота', pair(d.pilotHp, d.pilotMaxHp))
+      + stat('Overshield', num(d.overshield))
+      + stat('Heat', pair(d.heat, d.heatMax))
+      + stat('Structure', pair(d.structure, d.maxStructure))
+      + stat('Stress', pair(d.stress, d.maxStress))
+      + stat('Evasion', num(d.evasion))
+      + stat('E-Def', num(d.edefense))
+      + stat('Armor', num(d.armor))
+      + '</div></div>';
+  }).join('');
+}
+OBR.onReady(async () => {
+  try {
+    renderRoster(await OBR.room.getMetadata());
+    OBR.room.onMetadataChange(renderRoster);
+  } catch (e){ /* the roster must never break the open button */ }
+});
 </script>
 </body>
 </html>
