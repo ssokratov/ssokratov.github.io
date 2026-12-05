@@ -632,9 +632,11 @@ async function initObrSync(){
   // Push the sheet's HP / Heat / Overshield, creating any missing
   // tracker in our format (HP and Heat as value-max bars, Overshield
   // as a counter — the extension's own createBar/createCounter shapes,
-  // with its id (Date.now()-random) and color (palette index) formulas)
-  // and deleting every other tracker on the token (Armor, Evasion,
-  // Pilot HP, ...). Runs on bind, on open/resume (via the adopt) and
+  // with its id (Date.now()-random)) and deleting every other tracker
+  // on the token (Armor, Evasion, Pilot HP, ...). v453: the colors are
+  // fixed too — HP red (2), Heat yellow (4), Overshield blue (8), the
+  // Owl Trackers palette indices; existing trackers are recolored on
+  // every push. Runs on bind, on open/resume (via the adopt) and
   // on every local change (debounced) — so a new-scene token gets its
   // trackers at once, and the DM never needs Insert Default.
   async function pushTokenNow(){
@@ -656,16 +658,14 @@ async function initObrSync(){
     const vals = sheetTokenValues();
     const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax') };
     const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
-    // The extension's own id/color formulas (trackerHelpersBasic.ts):
-    // id is Date.now()-random, color is a palette index 0-8.
+    // v453: fixed colors — the Owl Trackers palette is a number 0-8
+    // (colorHelpers.tsx: 0 fuchsia, 1 pink, 2 red, 3 orange, 4 yellow,
+    // 5 lime, 6 emerald, 7 cyan, 8 blue). HP red, Heat yellow,
+    // Overshield blue.
+    const OT_COLOR = { hp: 2, heat: 4, overshield: 8 };
+    // The extension's own id formula (trackerHelpersBasic.ts):
+    // id is Date.now()-random.
     const otCreateId = () => Date.now() + '-' + Math.floor(Math.random() * 10000);
-    const otCreateColor = (list, variant) => {
-      const count = list.filter(t => t && t.variant === variant).length;
-      if (variant === 'value') return (5 + count * 2) % 9;
-      if (variant === 'counter') return (6 + count * 2) % 9;
-      if (variant === 'value-max') return (2 + count * 4) % 9;
-      return (2 + count * 2) % 9;
-    };
     const created = [];
     const deleted = [];
     const next = [];
@@ -682,10 +682,10 @@ async function initObrSync(){
       if (seen.has(k)){ deleted.push(otLabel[k] + ' (дубль)'); continue; } // duplicate — keep the first
       seen.add(k);
       if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') continue; // a checkbox named "HP" is a misconfiguration — drop it
-      const nv = { ...t, value: vals[k] };
+      const nv = { ...t, value: vals[k], color: OT_COLOR[k] };
       // Overshield has no maximum in the tracker — never touch max.
       if (t.variant === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.max = maxima[k];
-      if (nv.value !== t.value || nv.max !== t.max) valueChanged = true;
+      if (nv.value !== t.value || nv.max !== t.max || nv.color !== t.color) valueChanged = true;
       next.push(nv);
     }
     for (const k of ['hp', 'heat', 'overshield']){
@@ -695,7 +695,7 @@ async function initObrSync(){
       const nt = {
         id: otCreateId(),
         variant: variant,
-        color: otCreateColor(next, variant),
+        color: OT_COLOR[k],
         name: otLabel[k],
         value: vals[k],
       };
