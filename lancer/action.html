@@ -124,14 +124,14 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v465: the roster card is transparent (no border, no background — the
-// native Owlbear background shows through the whole card), the name has
-// no bottom margin, the compact row is pulled up 4px, and the stat grid
+// v466: the status glyphs are inlined (the extension's black disc is
+// removed, the glyph is currentColor — the badge's own status color,
+// no background) and the tooltip is the Russian description. v465: the
+// roster card is transparent (no border, no background — the native
+// Owlbear background shows through the whole card), the name has no
+// bottom margin, the compact row is pulled up 4px, and the stat grid
 // has no row gap and no bottom margin. The old values are deleted, not
-// commented out. v464: the status badges show the same SVG glyph as the
-// map marker (the Lancer statuses extension's icon) and a tooltip with
-// the Russian description — so the marker on the map matches the roster
-// entry, and hovering explains what the status does. v463: the popover has no own
+// commented out. v463: the popover has no own
 // background anymore — the body background is gone, so the roster shows
 // Owlbear's native popover background, like the other extensions. The
 // cards keep their own panel background.
@@ -192,8 +192,28 @@ const STATUS_RU = {
   'Stunned': { ru: "Оглушён", d: "Мех не может перегружаться, двигаться и совершать любые действия — включая свободные и реакции. Пилот может Mount, Dismount и Eject. У оглушённого меха Evasion максимум 5, он автоматически проваливает проверки и спасброски Hull и Agility." },
   'Burn': { ru: "Горение", d: "Тип урона: игнорирует броню. В конце хода цель делает проверку Engineering (сложность 10): провал — получает урон Burn снова, успех — весь Burn снят. Урон от нескольких источников складывается." },
 };
-const LS_ICON_BASE = 'https://ruslan-sh.github.io/owlbear-lancer-statuses/icons/';
-const LS_STATUS_BY_NAME = { 'Lock On':'lock-on','Impaired':'impaired','Shredded':'shredded','Prone':'prone','Engaged':'engaged','Exposed':'exposed','Hidden':'hidden','Invisible':'invisible','Immobilized':'immobilized','Jammed':'jammed','Slowed':'slowed','Stunned':'stunned','Shut Down':'shut-down' };
+// v466: the status glyphs, inlined from the Lancer statuses
+// extension's SVGs (https://ruslan-sh.github.io/owlbear-lancer-statuses/icons/)
+// with the black disc removed — the glyph is drawn in currentColor, so
+// it takes the badge's own status color, with no background. The mask
+// id is unique per status (glyph-<id>) so several inlined copies do not
+// clash. Danger Zone / Down and Out / Burn have no marker in that
+// extension, so they get a tooltip but no glyph.
+const STATUS_GLYPH = {
+  'Lock On': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-lock-on\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"M32,22 v-14 M41,32 h14 M32,41 v14 M22,32 h-14 M41,16 h7 v7 m0,18 v7 h-7 m-18,0 h-7 v-7 m0,-18 v-7 h7\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-lock-on)\" d=\"M0 0h64v64H0z\"/></svg>",
+  'Impaired': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs> <mask id=\"glyph-impaired\" mask-type=\"luminance\"> <g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"> <path d=\" M32,10 l19,11 v22 l-19,11 -19,-11 v-22 z M23,32 h18\" /> </g> </mask> </defs> <path fill=\"currentColor\" mask=\"url(#glyph-impaired)\" d=\"M0 0h64v64H0z\" /></svg>",
+  'Shredded': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-shredded\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path fill=\"white\" stroke=\"none\" d=\"m16,17 16,-4 16,4 c1,17 -4,27 -16,35 -12,-8 -17,-18 -16,-35\"/><path fill=\"black\" stroke=\"none\" d=\"m25,11 6,10 -7,8 10,8 -5,8 10,-8 -6,-8 7,-8 -5,-8\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-shredded)\" d=\"M0 0h64v64H0z\"/></svg>",
+  'Prone': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-prone\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"M21,14 l11,11 11,-11 M21,28 l11,11 11,-11 M17,49 h30\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-prone)\" d=\"M0 0h64v64H0z\"/></svg>",
+  'Engaged': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs> <mask id=\"glyph-engaged\" mask-type=\"luminance\"> <g fill=\"none\" stroke=\"white\" stroke-width=\"3.5\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"> <path d=\" m15 15 34 34 M15 49 25 39 m-10 -1 h11 v11 M49 15 39 25 m-1 -10 v11 h11\" /> </g> </mask> </defs> <path fill=\"currentColor\" mask=\"url(#glyph-engaged)\" d=\"M0 0h64v64H0z\" /></svg>",
+  'Exposed': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs> <mask id=\"glyph-exposed\" mask-type=\"luminance\"> <g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"> <path d=\" M31,26 l23,0 M35,27 l16,16 M37,31 l0,23 M36,35 l-16,16 M32,37 l-23,0 M28,36 l-16,-16 M26,32 l0,-23 M27,28 l16,-16\" /> </g> </mask> </defs> <path fill=\"currentColor\" mask=\"url(#glyph-exposed)\" d=\"M0 0h64v64H0z\" /></svg>",
+  'Hidden': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs> <mask id=\"glyph-hidden\" mask-type=\"luminance\"> <g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"> <path d=\"M18,11 h12 v42 h-12 z\" fill=\"white\" stroke=\"none\" /> <path d=\"m24,32 14,-14 14,14 -14,14 -14,-14\" /> <path d=\"m31,11 0,42\" stroke=\"black\" /> </g> </mask> </defs> <path fill=\"currentColor\" mask=\"url(#glyph-hidden)\" d=\"M0 0h64v64H0z\" /></svg>",
+  'Invisible': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs> <mask id=\"glyph-invisible\" mask-type=\"luminance\"> <g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"> <path d=\"M32,12 52,32 32,52 12,32 z\" /> <path stroke=\"black\" stroke-width=\"5\" d=\"M10,18 h42 m0,9 h-42 m0,10 h42 m0,9 h-42\" /> </g> </mask> </defs> <path fill=\"currentColor\" mask=\"url(#glyph-invisible)\" d=\"M0 0h64v64H0z\" /></svg>",
+  'Immobilized': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs> <mask id=\"glyph-immobilized\" mask-type=\"luminance\"> <g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"> <path d=\"M23,10 h18 l13,13 v18 l-13,13 h-18 l-13,-13 v-18 z\" fill=\"white\" stroke=\"none\" /> <path d=\"M23,23 h18 v18 h-18 z\" fill=\"black\" stroke=\"none\" /> </g> </mask> </defs> <path fill=\"currentColor\" mask=\"url(#glyph-immobilized)\" d=\"M0 0h64v64H0z\" /></svg>",
+  'Jammed': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-jammed\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path fill=\"white\" stroke=\"none\" d=\"M34,6 l-1,20 8,-4 -10,30 1,-20 -8,4 M54,26 l-6,10 4,4 -14,10 6,-10 -4,-4 M8,26 l8,10 3,-5 8,18 -8,-8 -3,5\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-jammed)\" d=\"M0 0h64v64H0z\"/></svg>",
+  'Slowed': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-slowed\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"m32,8 23,23 -23,23 -23,-23 z\" fill=\"white\" stroke=\"none\"/><path d=\"M20,33 c12,-13 11,13 24-2\" stroke=\"black\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-slowed)\" d=\"M0 0h64v64H0z\"/></svg>",
+  'Stunned': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-stunned\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"m24 24 16 16m0-16L24 40\" stroke-width=\"7\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-stunned)\" d=\"M0 0h64v64H0z\"/></svg>",
+  'Shut Down': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-shut-down\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"m13,20 19,-5 19,5 v24 l-19,5 -19,-5 z\" fill=\"white\" stroke=\"none\"/><path d=\"M32,22 v10 m-7,-7 a10 10 0 1 0 14 0\" stroke=\"black\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-shut-down)\" d=\"M0 0h64v64H0z\"/></svg>",
+};
 function statusBadges(d){
   const list = Array.isArray(d.statuses) ? d.statuses : [];
   if (!list.length) return '';
@@ -201,12 +221,13 @@ function statusBadges(d){
     const info = STATUS_RU[s];
     const tip = info ? esc(info.ru + ': ' + info.d) : '';
     const title = tip ? ' title="' + tip + '"' : '';
-    // v464: the badge shows the same SVG glyph as the map marker
-    // (the Lancer statuses extension's icon), and the tooltip is the
-    // Russian description — so the marker on the map matches the
-    // roster entry, and hovering explains what the status does.
-    const id = LS_STATUS_BY_NAME[s];
-    const ico = id ? '<img class="badge-ico" src="' + LS_ICON_BASE + id + '.svg" alt="" onerror="this.remove()">' : '';
+    // v466: the badge shows the same glyph as the map marker, but
+    // in the badge's own status color and with no background (the
+    // extension's black disc is removed, the glyph is currentColor).
+    // The tooltip is the Russian description — so the marker on the
+    // map matches the roster entry, and hovering explains what the
+    // status does.
+    const ico = STATUS_GLYPH[s] || '';
     // v451: Danger Zone is a tag at the bottom after all — but it
     // keeps shimmering (dzGlow) instead of a plain colored border.
     if (s === 'Danger Zone') return '<span class="badge dz"' + title + '>' + ico + esc(s) + '</span>';
