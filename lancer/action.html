@@ -8,19 +8,26 @@
   body { margin:0; background:#171c24; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; padding:12px; box-sizing:border-box; }
   #openBtn { display:block; width:100%; background:#ffb000; color:#171c24; border:0; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-bottom:8px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
-  .player { border:1px solid #2c3542; border-radius:8px; padding:8px 10px; margin-bottom:8px; background:#1e2530; }
-  .player-name { font-weight:700; margin-bottom:6px; }
+  .player { border:1px solid #2c3542; border-radius:8px; padding:5px 10px; margin-bottom:5px; background:#1e2530; }
+  .player-main { display:flex; gap:10px; align-items:flex-start; }
+  .avatar { width:72px; height:72px; flex:0 0 72px; border-radius:8px; object-fit:cover; background:#171c24; }
+  .avatar-ph { width:72px; height:72px; flex:0 0 72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
+  .player-info { flex:1; min-width:0; }
+  .player-name { font-weight:700; margin-bottom:2px; }
   .player-name span { color:#9aa7b5; font-weight:400; }
-  .row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .row { display:flex; flex-wrap:wrap; align-items:baseline; margin-bottom:2px; }
   .row:last-child { margin-bottom:0; }
-  .stat { background:#171c24; border:1px solid #2c3542; border-radius:6px; padding:3px 7px; font-size:13px; white-space:nowrap; }
+  .stat { white-space:nowrap; }
   .stat b { color:#ffb000; font-size:15px; }
   .stat span { color:#9aa7b5; font-size:11px; margin-right:4px; }
   .stat .max { margin-right:0; }
   .stat .ev { color:#51cf66; }
   .stat .edef { color:#4dabf7; }
   .stat .armor { color:#9aa7b5; }
-  .stat.dz { color:#ffd43b; border-color:#ffd43b; font-weight:700; }
+  .dot { color:#9aa7b5; margin:0 6px; }
+  .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
+  @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
+  .badges { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
   .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
@@ -31,6 +38,14 @@
 <div id="roster"></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v438: each card shows the player's token image on the left (fixed 72x72,
+// read from the current scene via the binding in room metadata). The stat
+// chips lost their frames — stats are plain text separated by centered
+// dots; Overshield shows only when present; Danger Zone is plain shimmering
+// text (dzGlow, like the tracker's thermometer) after Reactor Stress;
+// status badges stay as pills at the bottom of the card. The avatar height
+// covers only the name + stat rows — the optional badges row sits below it.
+// v437: name line like the Drive file names — Name (callsign) — Mech.
 // v436: roster rows in the requested order — HP | Overshield | Structure |
 // Pilot HP, then Heat | Reactor Stress, then Evasion | E-Def | Armor.
 // Current numbers are bigger than maxima; Evasion green, E-Def blue, Armor gray.
@@ -41,6 +56,7 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // extension is enabled, so an onReady openTracker() would fire the modal.
 const MODAL_ID = 'lancer-tracker/modal';
 const OBR_META_PREFIX = 'lancer-tracker/p/';
+const BIND_PREFIX = 'lancer-tracker/bind/';
 async function openTracker(){
   try {
     await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
@@ -71,20 +87,76 @@ const STATUS_COLORS = {
   'Shredded': '#862e9c', 'Slowed': '#5c940d', 'Stunned': '#3b5bdb', 'Burn': '#d9480f'
 };
 function statusBadges(d){
-  // Danger Zone is not a badge — it shows yellow after Reactor Stress in
-  // the Heat row (v436), so it is filtered out here to avoid showing twice.
+  // Danger Zone is not a badge — it shows shimmering after Reactor Stress
+  // in the Heat row (v436/v438), so it is filtered out here to avoid showing twice.
   const list = (Array.isArray(d.statuses) ? d.statuses : []).filter(s => s !== 'Danger Zone');
   if (!list.length) return '';
-  return '<div class="row">' + list.map(s => {
+  return '<div class="badges">' + list.map(s => {
     const c = STATUS_COLORS[s] || '#ffb000';
     return '<span class="badge" style="color:' + c + ';border-color:' + c + '">' + esc(s) + '</span>';
   }).join('') + '</div>';
 }
-function dzChip(d){
+function dzText(d){
   const list = Array.isArray(d.statuses) ? d.statuses : [];
-  return list.includes('Danger Zone') ? '<span class="stat dz">Danger Zone</span>' : '';
+  return list.includes('Danger Zone') ? '<span class="dz">Danger Zone</span>' : '';
 }
-function renderRoster(metadata){
+function row(items){ return '<div class="row">' + items.filter(Boolean).join('<span class="dot">·</span>') + '</div>'; }
+
+// --- token avatars ---
+// Binding: room metadata key lancer-tracker/bind/<player id> = { tokenId, tokenName }.
+// A card without a binding shows a fixed-size placeholder; clicking it binds
+// the token currently selected on the map (selection is read on click — the
+// popover closes when the map is clicked, so select the token first, then
+// open the popover). Anyone can bind any card, which doubles as room setup
+// from the big screen. Items live per scene: if the stored token id is gone
+// after a scene switch, the binding re-resolves by unique token name, and
+// falls back to the placeholder when the token is not on this scene.
+let cachedItems = null; // id -> IMAGE item on the current scene
+async function refreshSceneItems(){
+  try {
+    const items = await OBR.scene.items.getItems();
+    cachedItems = {};
+    for (const it of items || []) if (it && it.type === 'IMAGE') cachedItems[it.id] = it;
+  } catch (e){ cachedItems = {}; }
+}
+function tokenImageFor(binding){
+  if (!binding || !cachedItems) return null;
+  if (binding.tokenId && cachedItems[binding.tokenId]){
+    const u = cachedItems[binding.tokenId].image && cachedItems[binding.tokenId].image.url;
+    if (u) return { url: u, healed: false };
+  }
+  if (binding.tokenName){
+    const byName = Object.values(cachedItems).filter(it => it.name === binding.tokenName);
+    if (byName.length === 1){
+      const u = byName[0].image && byName[0].image.url;
+      if (u) return { url: u, healed: true, tokenId: byName[0].id };
+    }
+  }
+  return null;
+}
+async function bindSelectedToken(playerId){
+  const msg = document.getElementById('msg');
+  let sel = [];
+  try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
+  if (!sel.length){ if (msg) msg.textContent = 'Сначала выбери токен на карте.'; return; }
+  let items = [];
+  try { items = await OBR.scene.items.getItems(sel); } catch (e){ items = []; }
+  const token = (items || []).find(it => it && it.type === 'IMAGE');
+  if (!token){ if (msg) msg.textContent = 'Выбранное — не токен. Выбери картинку токена на карте.'; return; }
+  try {
+    await OBR.room.setMetadata({ [BIND_PREFIX + playerId]: { tokenId: token.id, tokenName: token.name || '' } });
+    if (msg) msg.textContent = 'Трекер откроется на весь экран.';
+  } catch (e){ if (msg) msg.textContent = 'Не удалось привязать токен: ' + (e && e.message ? e.message : e); }
+}
+let rosterTimer = null;
+function scheduleRosterRefresh(){
+  clearTimeout(rosterTimer);
+  rosterTimer = setTimeout(async () => {
+    cachedItems = null;
+    try { renderRoster(await OBR.room.getMetadata()); } catch (e){}
+  }, 300);
+}
+async function renderRoster(metadata){
   const el = document.getElementById('roster');
   const players = Object.keys(metadata || {})
     .filter(k => k.startsWith(OBR_META_PREFIX))
@@ -95,8 +167,8 @@ function renderRoster(metadata){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
   }
+  if (!cachedItems) await refreshSceneItems();
   el.innerHTML = players.map(d => {
-    // v437: name line like the Drive file names — Name (callsign) — Mech.
     const pilotName = String(d.pilot || '').trim();
     const callsign = String(d.callsign || '').trim();
     let pilot;
@@ -104,17 +176,36 @@ function renderRoster(metadata){
     else pilot = callsign || d.playerName || 'Пилот';
     const name = esc(pilot);
     const mech = esc(d.mech || '');
-    return '<div class="player"><div class="player-name">' + name + (mech ? ' <span>— ' + mech + '</span>' : '') + '</div>'
-      + '<div class="row">' + pairStat('HP', d.hp, d.maxHp) + numStat('Overshield', d.overshield) + pairStat('Structure', d.structure, d.maxStructure) + pairStat('Pilot HP', d.pilotHp, d.pilotMaxHp) + '</div>'
-      + '<div class="row">' + pairStat('Heat', d.heat, d.heatMax) + pairStat('Reactor Stress', d.stress, d.maxStress) + dzChip(d) + '</div>'
-      + '<div class="row">' + numStat('Evasion', d.evasion, 'ev') + numStat('E-Def', d.edefense, 'edef') + numStat('Armor', d.armor, 'armor') + '</div>'
-      + statusBadges(d) + '</div>';
+    // The player id is in the payload's updatedBy (the OBR player id the
+    // tracker pushed under).
+    const pid = d.updatedBy || '';
+    const binding = pid ? (metadata[BIND_PREFIX + pid] || null) : null;
+    const found = tokenImageFor(binding);
+    if (found && found.healed && pid && binding){
+      OBR.room.setMetadata({ [BIND_PREFIX + pid]: { tokenId: found.tokenId, tokenName: binding.tokenName || '' } }).catch(() => {});
+    }
+    const avatar = found
+      ? '<img class="avatar" src="' + esc(found.url) + '" alt="">'
+      : '<button type="button" class="avatar-ph" data-bind="' + esc(pid) + '">ASSIGN SELECTED TOKEN</button>';
+    return '<div class="player"><div class="player-main">' + avatar
+      + '<div class="player-info"><div class="player-name">' + name + (mech ? ' <span>— ' + mech + '</span>' : '') + '</div>'
+      + row([pairStat('HP', d.hp, d.maxHp), (typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', pairStat('Structure', d.structure, d.maxStructure), pairStat('Pilot HP', d.pilotHp, d.pilotMaxHp)])
+      + row([pairStat('Heat', d.heat, d.heatMax), pairStat('Reactor Stress', d.stress, d.maxStress), dzText(d)])
+      + row([numStat('Evasion', d.evasion, 'ev'), numStat('E-Def', d.edefense, 'edef'), numStat('Armor', d.armor, 'armor')])
+      + '</div></div>'
+      + statusBadges(d)
+      + '</div>';
   }).join('');
+  el.querySelectorAll('[data-bind]').forEach(btn => {
+    btn.addEventListener('click', () => { const pid = btn.getAttribute('data-bind'); if (pid) bindSelectedToken(pid); });
+  });
 }
 OBR.onReady(async () => {
   try {
+    await refreshSceneItems();
     renderRoster(await OBR.room.getMetadata());
     OBR.room.onMetadataChange(renderRoster);
+    OBR.scene.items.onChange(scheduleRosterRefresh);
   } catch (e){ /* the roster must never break the open button */ }
 });
 </script>
