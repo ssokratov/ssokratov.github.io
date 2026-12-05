@@ -311,8 +311,12 @@ async function initObrSync(){
     };
   }
   // Read the four named trackers off a token item (only the ones that
-  // exist; value/value-max variants only — a checkbox named "HP" is a
-  // misconfiguration and is left alone).
+  // exist). The variant is FLAT on the tracker object (v445 — the v442
+  // code read a nested variant object that does not exist, so no tracker
+  // ever matched): variant is a string, value/max are top-level fields.
+  // Numeric variants sync — value, value-max and counter (a counter is
+  // just a plain number); a checkbox named "HP" is a misconfiguration
+  // and is left alone.
   function otValuesFrom(item){
     const out = {};
     const meta = item && item.metadata;
@@ -322,9 +326,8 @@ async function initObrSync(){
       if (!t || typeof t.name !== 'string') continue;
       const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
       if (!k || out[k] !== undefined) continue;
-      const v = t.variant;
-      if (!v || (v.type !== 'value' && v.type !== 'value-max') || typeof v.value !== 'number') continue;
-      out[k] = v.value;
+      if ((t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') || typeof t.value !== 'number') continue;
+      out[k] = t.value;
     }
     return out;
   }
@@ -381,13 +384,14 @@ async function initObrSync(){
       if (!t || typeof t.name !== 'string') return t;
       const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
       if (!k) return t;
-      const v = t.variant;
-      if (!v || (v.type !== 'value' && v.type !== 'value-max')) return t;
+      // v445: the variant is flat (a string on the tracker, value/max
+      // top-level) — see otValuesFrom. Counters sync like plain values.
+      if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') return t;
       if (matched.indexOf(k) < 0) matched.push(k);
-      const nv = { ...t, variant: { ...v, value: vals[k] } };
+      const nv = { ...t, value: vals[k] };
       // Overshield has no maximum in the tracker — never touch max.
-      if (v.type === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.variant.max = maxima[k];
-      if (nv.variant.value !== v.value || nv.variant.max !== v.max) changed = true;
+      if (t.variant === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.max = maxima[k];
+      if (nv.value !== t.value || nv.max !== t.max) changed = true;
       return nv;
     });
     const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
