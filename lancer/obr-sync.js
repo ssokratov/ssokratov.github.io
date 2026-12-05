@@ -92,6 +92,19 @@ function setObrStatus(ok, name){
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
+// v444: token sync status — the Owlbear block shows what the Owl Trackers
+// sync is doing, so a silent failure is visible without devtools. Every
+// change is also logged to the console as [lancer-ot].
+let lastOtStatus = '';
+function setObrTokenStatus(text){
+  if (text === lastOtStatus) return;
+  lastOtStatus = text;
+  try {
+    const line = document.getElementById('obrTokenLine');
+    if (line) line.textContent = text;
+  } catch (e){}
+  try { console.log('[lancer-ot] ' + text); } catch (e){}
+}
 
 async function initObrSync(){
   const me = await OBR.player.getId();
@@ -346,6 +359,7 @@ async function initObrSync(){
   async function pushTokenNow(){
     if (applyingToken) return;
     if (!currentBinding || !currentBinding.tokenId) return;
+    const otName = (currentBinding.tokenName || '—');
     let items;
     try { items = await OBR.scene.items.getItems([currentBinding.tokenId]); } catch (e){ return; }
     let token = (items || [])[0] || null;
@@ -355,26 +369,30 @@ async function initObrSync(){
         const all = await OBR.scene.items.getItems();
         token = resolveToken(all);
       } catch (e){ token = null; }
-      if (!token) return;
+      if (!token){ setObrTokenStatus('Токен: ' + otName + ' — не найден на сцене'); return; }
     }
     const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : null;
-    if (!trackers) return; // no Owl Trackers on this token — nothing to sync
+    if (!trackers){ setObrTokenStatus('Токен: ' + otName + ' — на токене нет трекеров Owl Trackers'); return; } // no Owl Trackers on this token — nothing to sync
     const vals = sheetTokenValues();
     const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax'), pilotHp: get('pilot.hpMax') };
     let changed = false;
+    const matched = [];
     const next = trackers.map(t => {
       if (!t || typeof t.name !== 'string') return t;
       const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
       if (!k) return t;
       const v = t.variant;
       if (!v || (v.type !== 'value' && v.type !== 'value-max')) return t;
+      if (matched.indexOf(k) < 0) matched.push(k);
       const nv = { ...t, variant: { ...v, value: vals[k] } };
       // Overshield has no maximum in the tracker — never touch max.
       if (v.type === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.variant.max = maxima[k];
       if (nv.variant.value !== v.value || nv.variant.max !== v.max) changed = true;
       return nv;
     });
-    if (!changed){ lastTokenValues = { ...vals }; return; }
+    const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
+    if (!matched.length){ setObrTokenStatus('Токен: ' + otName + ' — трекеры HP / Heat / Pilot HP / Overshield не найдены'); lastTokenValues = { ...vals }; return; }
+    if (!changed){ lastTokenValues = { ...vals }; setObrTokenStatus('Токен: ' + otName + ' — синк включён (' + matched.map(k => otLabel[k]).join(', ') + ')'); return; }
     try {
       await OBR.scene.items.updateItems([token.id], (draft) => {
         const item = draft[0];
@@ -383,6 +401,7 @@ async function initObrSync(){
         item.metadata[OT_KEY] = next;
       });
       lastTokenValues = { ...vals };
+      setObrTokenStatus('Токен: ' + otName + ' — записал ' + matched.map(k => otLabel[k] + ' ' + vals[k]).join(', '));
     } catch (e){ /* the token may be gone; the next change retries */ }
   }
   // Token -> tracker: the DM (or anyone) edited a tracker on the map.
@@ -406,6 +425,9 @@ async function initObrSync(){
       if (typeof next.overshield === 'number') set('mech.overshield', Math.max(0, next.overshield));
       save(); renderCounters(); renderLists();
       lastTokenValues = { ...lastTokenValues, ...next };
+      const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
+      const otName = (currentBinding && currentBinding.tokenName) || '—';
+      setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(next).map(k => otLabel[k] + ' ' + next[k]).join(', '));
     } finally { applyingToken = false; }
   }
   function onSceneItems(items){
@@ -413,7 +435,7 @@ async function initObrSync(){
     clearTimeout(sceneTimer);
     sceneTimer = setTimeout(() => {
       const token = resolveToken(items);
-      if (!token) return;
+      if (!token){ setObrTokenStatus('Токен: ' + ((currentBinding && currentBinding.tokenName) || '—') + ' — не найден на сцене'); return; }
       const values = otValuesFrom(token);
       if (lastTokenValues === null) lastTokenValues = values;
       applyTokenValues(values);
@@ -426,6 +448,7 @@ async function initObrSync(){
     const same = b && currentBinding && b.tokenId === currentBinding.tokenId;
     if (!b){
       if (currentBinding){ currentBinding = null; lastTokenValues = null; clearTimeout(tokenTimer); }
+      setObrTokenStatus('Токен: не привязан');
       return;
     }
     if (!same || isInit){
