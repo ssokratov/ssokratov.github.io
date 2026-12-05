@@ -39,10 +39,11 @@
   .sg-value.heat { color:#f08c00; }
   .sg-max { color:#9aa7b5; font-weight:400; }
   .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; white-space:nowrap; }
-  /* v468: the third row of the stat grid — Evasion spans columns 1-2
-  (label left, value right, so the value sits under the Heat digits),
-  E-Def sits in column 3, right under the icons. */
-  .sg-ev { grid-column:1 / 3; display:flex; justify-content:space-between; align-items:baseline; }
+  /* v469: the third row of the stat grid — Evasion spans columns 1-2
+  and its value sits right after the label with a gap (not pushed to
+  the right edge of the span), E-Def sits in column 3, right under the
+  icons. */
+  .sg-ev { grid-column:1 / 3; display:flex; gap:4px; align-items:baseline; }
   .sg-ed { display:flex; gap:4px; align-items:baseline; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
@@ -129,8 +130,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v468: Evasion and E-Def are the third row of the stat grid (Evasion
-// spans columns 1-2 so its value sits under the Heat digits, E-Def
+// v469: the Evasion value sits right after the label with a gap (not
+// pushed to the right edge of the span). v468: Evasion and E-Def are
+// the third row of the stat grid (Evasion spans columns 1-2, E-Def
 // starts in column 3 right under the icons), the dot separator between
 // them is gone, and Overshield stays in the compact row only when it is
 // above zero. v467: the badge icon is 16px (was 14) and nudged 1px up,
@@ -360,13 +362,13 @@ async function renderRoster(metadata){
     // v456: the GM's delete button sits under the avatar — it hides the
     // card (an absent player) by writing a hidden stub to the room key.
     const delBtn = isGM ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
-    // v468: the stats are three rows now — HP | current/max |
+    // v469: the stats are three rows now — HP | current/max |
     // shields (Structure), Heat | current/max | nuclear (Reactor
     // Stress), then Evasion | E-Def as the third row. Evasion spans
-    // columns 1-2 (its value sits under the Heat digits) and E-Def
-    // starts in column 3, right under the icons. The words Structure
-    // and Reactor Stress are gone; the icons alone carry them. The
-    // three columns line up like a table.
+    // columns 1-2 with its value right after the label (a gap, not a
+    // separate column) and E-Def starts in column 3, right under the
+    // icons. The words Structure and Reactor Stress are gone; the
+    // icons alone carry them. The three columns line up like a table.
     const icons = (ico, n) => (typeof n === 'number' && n > 0) ? ico.repeat(Math.min(n, 20)) : '';
     const curMax = (cur, max) => (typeof cur === 'number' ? String(cur) : '—') + '<span class="sg-max">' + (typeof max === 'number' ? '/' + max : '') + '</span>';
     const grid = '<div class="stat-grid">'
