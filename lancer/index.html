@@ -1343,7 +1343,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v457</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v458</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -4706,6 +4706,31 @@ function closePilotGearPicker(){
   fullscreenViewHide('pilotGearView');
   if (pilotGearHist){ pilotGearHist = false; suppressNextPopstate = true; histBack(); }
 }
+// v458: the armor/gear bonuses as a readable line ("+3 HP · +10
+// Уклонение · +10 Э-защита · +4 Скорость") — shared by the search
+// results and the equipped list, so the stats are visible before
+// picking. Zero bonuses are skipped (a +0 is not a bonus).
+function pilotGearBonusText(data){
+  const list = Array.isArray(data?.bonuses) ? data.bonuses.filter(x => x && x.val !== 0 && x.val !== '' && x.val !== null && x.val !== undefined) : [];
+  if (!list.length) return '';
+  const ru = isRu();
+  return list.map(x => `${(typeof x.val === 'number' && x.val > 0) ? '+' : ''}${x.val} ${ru ? ({pilot_armor:'Броня',pilot_evasion:'Уклонение',pilot_edef:'Э-защита',pilot_speed:'Скорость',pilot_hp:'HP'}[x.id] || x.id) : String(x.id || '').replace(/^pilot_/,'').replace(/_/g,' ')}`).join(' · ');
+}
+// v458: the equipped armor's pilot_hp bonus — the pilot's max HP is
+// 6 + grit + this bonus. A pilot wears one hardsuit, so when the
+// loadout holds several armors the best single bonus counts (no stacking).
+function pilotArmorHpBonus(){
+  const loadouts = S.pilot.loadouts || [];
+  const loadout = loadouts[Math.max(0, Math.min(loadouts.length - 1, +S.pilot.activeLoadout || 0))];
+  if (!loadout || !Array.isArray(loadout.armor)) return 0;
+  let bonus = 0;
+  for (const item of loadout.armor){
+    const data = item?.data || item;
+    const b = Array.isArray(data?.bonuses) ? data.bonuses.find(x => x && x.id === 'pilot_hp') : null;
+    if (b && typeof b.val === 'number' && b.val > bonus) bonus = b.val;
+  }
+  return bonus;
+}
 function renderPilotGearResults(query=''){
   const box=document.getElementById('pilotGearResults'); if(!box) return;
   const q=String(query||'').trim().toLowerCase();
@@ -4716,6 +4741,10 @@ function renderPilotGearResults(query=''){
     const stats=[];
     if(item.damage?.length) stats.push(item.damage.map(x=>[x.val,isRu()?pilotDamageType(x.type):x.type].filter(Boolean).join(' ')).join(', '));
     if(item.range?.length) stats.push(item.range.map(x=>[isRu()?pilotRangeType(x.type):x.type,x.val].filter(Boolean).join(' ')).join(', '));
+    // v458: the bonuses are the stats for armor (HP, evasion, E-def,
+    // speed) — show them in the search, not just the description.
+    const bonusText = pilotGearBonusText(item);
+    if (bonusText) stats.push(bonusText);
     return `<div class="dbrow"><div class="dbinfo"><b>${esc(name)}</b>${stats.length?`<span>${esc(stats.join(' · '))}</span>`:''}${detail?`<span class="dim">${esc(detail.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim())}</span>`:''}</div><button class="btn search-add" style="flex:0 0 auto" onclick="addPilotGear('${esc(item.id)}')">＋</button></div>`;
   }).join('')||(q?`<div class="dbmore">${esc(L('not_found'))}</div>`:'');
 }
@@ -4729,12 +4758,18 @@ function addPilotGear(id){
   const data=compconCopy(item); delete data.ru;
   const maxUses=(data.tags||[]).find(t=>t.id==='tg_limited')?.val||0;
   loadout[key].push({id:item.id,instanceId:compconUUID(),type:item.type==='Armor'?'PilotArmor':item.type==='Weapon'?'PilotWeapon':'PilotGear',note:'',data,flavorName:'',flavorDescription:'',maxUses,currentUses:0,destroyed:false,isUsed:false});
+  // v458: armor changes the pilot's max HP (6 + grit + armor bonus) —
+  // recompute the derived stats so the counter shows the new maximum.
+  if (item.type === 'Armor'){ recalcDerived(); renderCounters(); }
   save(); renderPilotEquipment(); closePilotGearPicker();
 }
 function removePilotEquipment(key,index){
   const loadouts=S.pilot.loadouts||[], loadout=loadouts[Math.max(0,Math.min(loadouts.length-1,+S.pilot.activeLoadout||0))];
   if(!loadout||!Array.isArray(loadout[key])) return;
-  loadout[key].splice(index,1); save(); renderPilotEquipment();
+  loadout[key].splice(index,1);
+  // v458: removing armor drops the pilot's max HP back.
+  if (key === 'armor'){ recalcDerived(); renderCounters(); }
+  save(); renderPilotEquipment();
 }
 function pilotDamageType(type){ return ({kinetic:'кинетический',explosive:'взрывной',energy:'энергетический',burn:'ожог',variable:'выбранный'})[String(type).toLowerCase()]||type; }
 function pilotRangeType(type){ return ({Range:'Дальность',Threat:'Угроза',Blast:'Взрыв',Burst:'Радиус'})[type]||type; }
@@ -4784,6 +4819,9 @@ function stepPilotEquipmentCharges(key,index,delta){
 function selectPilotEquipmentLoadout(value){
   const loadouts=S.pilot.loadouts||[]; if(!loadouts.length) return;
   S.pilot.activeLoadout=Math.max(0,Math.min(loadouts.length-1,+value||0));
+  // v458: a different loadout can carry different armor — recompute
+  // the pilot's max HP for the new loadout's armor.
+  recalcDerived(); renderCounters();
   save(); renderPilotEquipment();
 }
 function renderPilotEquipment(){
@@ -4803,7 +4841,9 @@ function renderPilotEquipment(){
     const stats=[];
     if(Array.isArray(data.damage)) data.damage.forEach(x=>{ if(x?.val!==undefined&&x.val!=='') stats.push(`<span><span class="wnum">${esc(x.val)}</span> ${esc(ru?pilotDamageType(x.type):x.type||'')}</span>`); });
     if(Array.isArray(data.range)) data.range.forEach(x=>{ if(x?.val!==undefined&&x.val!==null&&x.val!=='') stats.push(`<span>${esc(ru?pilotRangeType(x.type):x.type||'')} <span class="wnum">${esc(x.val)}</span></span>`); });
-    if(Array.isArray(data.bonuses)&&data.bonuses.length) stats.push(esc(data.bonuses.map(x=>`${x.val>0?'+':''}${x.val} ${ru?({pilot_armor:'Броня',pilot_evasion:'Уклонение',pilot_edef:'Э-защита',pilot_speed:'Скорость',pilot_hp:'HP'}[x.id]||x.id):String(x.id||'').replace(/^pilot_/,'').replace(/_/g,' ')}`).join(' · ')));
+    // v458: the bonuses line is the shared helper (same text as the search).
+    const bonusText = pilotGearBonusText(data);
+    if (bonusText) stats.push(esc(bonusText));
     const status=[item.destroyed?L('pilot_equip_destroyed'):'',item.isUsed?L('pilot_equip_used'):'',item.note||''].filter(Boolean);
     const tags=pilotEquipmentTags(data), isLoading=pilotEquipLoading(item), showLoadChip=isLoading&&chargeKey,
       tagHtml=(tags.length||showLoadChip)?`<div class="tags pilot-equip-tags">${showLoadChip?`<button class="tag ${pilotEquipLoaded(item)?'load-on':'load-off'}" style="flex:0 0 auto" onclick="event.stopPropagation();togglePilotEquipLoaded('${chargeKey}',${chargeIndex})">${pilotEquipLoaded(item)?`<span class="load-ico" aria-hidden="true">✓</span>${esc(L('u254'))}`:`<span class="load-ico" aria-hidden="true">✕</span>${esc(L('u255'))}`}</button>`:''}${pilotEquipmentTagChips(tags)}</div>`:'';
@@ -5828,7 +5868,12 @@ function recalcDerived(){
   // Superior By Design +2 Heat Cap, Sloped Plating +1 Armor (макс. 4), Full Subjectivity Sync +2 Evasion,
   // Fomorian Frame Reinforcement +1 Size (макс. 3), Lesson of Disbelief +2 E-Defense.
   S.pilot.grit = grit;
-  set('pilot.hpMax', 6 + grit);
+  // v458: the pilot's max HP is 6 + grit + the equipped armor's pilot_hp
+  // bonus (Light/Assault/Heavy Hardsuit +3, Carapace +2, Madrigal +3;
+  // Mobility and Stealth give none). recalcDerived recomputes from
+  // scratch, so the bonus never stacks, and the clamp at the end of this
+  // function pulls the current HP down if the maximum dropped.
+  set('pilot.hpMax', 6 + grit + pilotArmorHpBonus());
   set('mech.speed', st.speed + Math.floor(A/2));
   set('mech.evasion', st.evasion + A + (cbs.includes('Full Subjectivity Sync') ? 2 : 0));
   set('mech.edef', st.edef + Y + (cbs.includes('The Lesson of Disbelief') ? 2 : 0));
