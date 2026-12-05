@@ -278,6 +278,10 @@ async function initObrSync(){
   // The sync does not depend on the roster opt-in — binding is its own
   // explicit act. (Owl Trackers itself need not be installed for this
   // to run: without it the writes are just data nobody renders.)
+  // v446: when no tracker window is open anywhere, the background page
+  // (background.js, manifest background_url) bridges token -> room, so
+  // a tracker opened later pulls the fresh numbers instead of pushing
+  // the old sheet over the token.
   const OT_KEY = 'com.owl-trackers/trackers';
   const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'pilot hp': 'pilotHp', 'overshield': 'overshield' };
   let currentBinding = null; // {tokenId, tokenName} of my character's token

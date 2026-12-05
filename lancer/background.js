@@ -1,0 +1,139 @@
+// v446: room-level bridge — token -> room metadata, so the Owl Trackers
+// sync works even when no tracker window is open anywhere.
+//
+// The problem: the token->tracker bridge lives in the tracker page
+// (obr-sync.js). When the tracker is closed on every device, a DM edit
+// on a token lands in the token metadata only — the room payload (and
+// the roster, and any tracker opened later) still holds the old numbers,
+// and the tracker on open then overwrites the token with those old
+// numbers (it is the source of truth on open). This background page runs
+// as long as the room is open (manifest background_url) and keeps the
+// room payloads in step with the bound tokens, so a tracker opened later
+// pulls the fresh numbers instead of overwriting them.
+//
+// One-way only: token -> room. The tracker still owns the other
+// direction (sheet -> token) and the room -> sheet pull. This page never
+// writes the token and never creates or revives a payload: a binding
+// without a visible payload is skipped, and only the four combat numbers
+// (HP, Heat, Pilot HP, Overshield) are merged, clamped to the payload's
+// own maxima. Every client in the room runs its own copy; each pass
+// compares before writing, so the first write makes the others no-ops.
+import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+
+const OT_KEY = 'com.owl-trackers/trackers';
+const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'pilot hp': 'pilotHp', 'overshield': 'overshield' };
+const PAYLOAD_PREFIX = 'lancer-tracker/p/';
+const BIND_PREFIX = 'lancer-tracker/bind/';
+
+let lastSeenAt = 0;
+let syncTimer = null;
+const myWriter = 'bg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+
+function stamp(){
+  const t = Math.max(Date.now(), lastSeenAt + 1);
+  lastSeenAt = t;
+  return t;
+}
+function log(msg){
+  try { console.log('[lancer-bg] ' + msg); } catch (e){}
+}
+
+// Same flat read as obr-sync.js (v445): the variant is a string on the
+// tracker object, value/max are top-level fields.
+function otValuesFrom(item){
+  const out = {};
+  const meta = item && item.metadata;
+  const trackers = meta && Array.isArray(meta[OT_KEY]) ? meta[OT_KEY] : null;
+  if (!trackers) return out;
+  for (const t of trackers){
+    if (!t || typeof t.name !== 'string') continue;
+    const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
+    if (!k || out[k] !== undefined) continue;
+    if ((t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') || typeof t.value !== 'number') continue;
+    out[k] = t.value;
+  }
+  return out;
+}
+
+// One bridge pass: read the room bindings + payloads and the scene
+// items, and write any token values that differ into their payloads.
+async function bridgeOnce(){
+  let meta;
+  let items;
+  try {
+    meta = await OBR.room.getMetadata();
+    items = await OBR.scene.items.getItems();
+  } catch (e){ return; }
+  if (!meta) return;
+  // Seed the Lamport clock from the newest payload seen, so a bridge
+  // write is never older than the payload it replaces.
+  for (const key of Object.keys(meta)){
+    const d = meta[key];
+    if (key.startsWith(PAYLOAD_PREFIX) && d && typeof d.updatedAt === 'number') lastSeenAt = Math.max(lastSeenAt, d.updatedAt);
+  }
+  const updates = {};
+  for (const key of Object.keys(meta)){
+    if (!key.startsWith(BIND_PREFIX)) continue;
+    const b = meta[key];
+    if (!b || typeof b !== 'object' || !b.tokenId) continue;
+    // The payload key is the binding key with bind/ swapped for p/.
+    const pkey = PAYLOAD_PREFIX + key.slice(BIND_PREFIX.length);
+    const data = meta[pkey];
+    if (!data || typeof data !== 'object' || data.visible === false) continue;
+    let token = null;
+    if (b.tokenId) token = (items || []).find(it => it && it.id === b.tokenId) || null;
+    if (!token && b.tokenName){
+      const byName = (items || []).filter(it => it && it.type === 'IMAGE' && it.name === b.tokenName);
+      if (byName.length === 1) token = byName[0];
+    }
+    if (!token) continue;
+    const vals = otValuesFrom(token);
+    if (!Object.keys(vals).length) continue;
+    // Clamp to the payload's own maxima (the sheet owns them).
+    const next = {};
+    let any = false;
+    if (typeof vals.hp === 'number' && vals.hp !== data.hp){
+      next.hp = typeof data.maxHp === 'number' ? Math.max(0, Math.min(vals.hp, data.maxHp)) : Math.max(0, vals.hp);
+      any = true;
+    }
+    if (typeof vals.heat === 'number' && vals.heat !== data.heat){
+      next.heat = typeof data.heatMax === 'number' ? Math.max(0, Math.min(vals.heat, data.heatMax)) : Math.max(0, vals.heat);
+      any = true;
+    }
+    if (typeof vals.pilotHp === 'number' && vals.pilotHp !== data.pilotHp){
+      next.pilotHp = typeof data.pilotMaxHp === 'number' ? Math.max(0, Math.min(vals.pilotHp, data.pilotMaxHp)) : Math.max(0, vals.pilotHp);
+      any = true;
+    }
+    if (typeof vals.overshield === 'number' && vals.overshield !== data.overshield){
+      next.overshield = Math.max(0, vals.overshield);
+      any = true;
+    }
+    if (!any) continue;
+    updates[pkey] = { ...data, ...next, updatedAt: stamp(), writer: myWriter };
+  }
+  const keys = Object.keys(updates);
+  if (!keys.length) return;
+  try {
+    await OBR.room.setMetadata(updates);
+    log('bridged ' + keys.map(k => {
+      const u = updates[k];
+      return (u.pilot || u.callsign || '?') + ' HP ' + u.hp + ' / Heat ' + u.heat + ' / Pilot HP ' + u.pilotHp + ' / Overshield ' + u.overshield;
+    }).join('; '));
+  } catch (e){}
+}
+
+function bridgeSoon(){
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { bridgeOnce().catch(() => {}); }, 300);
+}
+
+OBR.onReady(async () => {
+  try {
+    OBR.scene.items.onChange(() => { bridgeSoon(); });
+    OBR.room.onMetadataChange(() => { bridgeSoon(); });
+    await bridgeOnce(); // the token may already be ahead of the room
+    // A slow scene load may leave the first pass with no items yet.
+    setTimeout(() => { bridgeOnce().catch(() => {}); }, 5000);
+    log('background bridge running, writer ' + myWriter);
+  } catch (e){ log('failed to start'); }
+});
