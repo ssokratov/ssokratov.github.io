@@ -634,11 +634,16 @@ async function initObrSync(){
   // as a counter — the extension's own createBar/createCounter shapes,
   // with its id (Date.now()-random)) and deleting every other tracker
   // on the token (Armor, Evasion, Pilot HP, ...). v453: the colors are
-  // fixed too — HP red (2), Heat yellow (4), Overshield blue (8), the
+  // fixed too — HP red (2), Heat orange (3), Overshield blue (8), the
   // Owl Trackers palette indices; existing trackers are recolored on
-  // every push. Runs on bind, on open/resume (via the adopt) and
-  // on every local change (debounced) — so a new-scene token gets its
-  // trackers at once, and the DM never needs Insert Default.
+  // every push. v454: the trackers are always ordered HP, Heat,
+  // Overshield (the menu renders the array in order), and an Overshield
+  // of 0 deletes the tracker entirely — there is no indicator type that
+  // hides itself at zero (checked the extension source: the menu maps
+  // every tracker, no zero filter), so a zero Overshield would otherwise
+  // sit there as a circle with a 0. Runs on bind, on open/resume (via
+  // the adopt) and on every local change (debounced) — so a new-scene
+  // token gets its trackers at once, and the DM never needs Insert Default.
   async function pushTokenNow(){
     if (applyingToken) return;
     if (!currentBinding || !currentBinding.tokenId) return;
@@ -658,18 +663,22 @@ async function initObrSync(){
     const vals = sheetTokenValues();
     const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax') };
     const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
-    // v453: fixed colors — the Owl Trackers palette is a number 0-8
-    // (colorHelpers.tsx: 0 fuchsia, 1 pink, 2 red, 3 orange, 4 yellow,
-    // 5 lime, 6 emerald, 7 cyan, 8 blue). HP red, Heat yellow,
-    // Overshield blue.
-    const OT_COLOR = { hp: 2, heat: 4, overshield: 8 };
+    // v453/v454: fixed colors — the Owl Trackers palette is a number
+    // 0-8 (colorHelpers.tsx: 0 fuchsia, 1 pink, 2 red, 3 orange,
+    // 4 yellow, 5 lime, 6 emerald, 7 cyan, 8 blue). HP red, Heat
+    // orange, Overshield blue. v454: Heat was yellow (4), but the
+    // palette yellow is a muddy olive in both themes
+    // (dark rgb(131,110,52), light rgb(197,173,120) — index.css) and
+    // there is no bright yellow in the nine; orange (3) is the
+    // cleanest warm color available.
+    const OT_COLOR = { hp: 2, heat: 3, overshield: 8 };
     // The extension's own id formula (trackerHelpersBasic.ts):
     // id is Date.now()-random.
     const otCreateId = () => Date.now() + '-' + Math.floor(Math.random() * 10000);
     const created = [];
     const deleted = [];
-    const next = [];
-    const seen = new Set();
+    const kept = {};
+    const oldOrder = [];
     let valueChanged = false;
     for (const t of trackers){
       if (!t || typeof t !== 'object') continue;
@@ -679,17 +688,25 @@ async function initObrSync(){
         deleted.push(typeof t.name === 'string' && t.name ? t.name : '(без имени)');
         continue;
       }
-      if (seen.has(k)){ deleted.push(otLabel[k] + ' (дубль)'); continue; } // duplicate — keep the first
-      seen.add(k);
-      if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') continue; // a checkbox named "HP" is a misconfiguration — drop it
+      if (kept[k]){ deleted.push(otLabel[k] + ' (дубль)'); continue; } // duplicate — keep the first
+      if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter'){ deleted.push(otLabel[k] + ' (чекбокс)'); continue; } // a checkbox named "HP" is a misconfiguration — drop it
+      // v454: an Overshield of 0 deletes the tracker entirely — no
+      // circle with a 0. (There is no indicator that hides at zero.)
+      if (k === 'overshield' && vals.overshield === 0){ deleted.push(otLabel[k] + ' (0)'); continue; }
       const nv = { ...t, value: vals[k], color: OT_COLOR[k] };
       // Overshield has no maximum in the tracker — never touch max.
       if (t.variant === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.max = maxima[k];
       if (nv.value !== t.value || nv.max !== t.max || nv.color !== t.color) valueChanged = true;
-      next.push(nv);
+      kept[k] = nv;
+      oldOrder.push(k);
     }
+    // v454: the trackers are always ordered HP, Heat, Overshield — the
+    // extension menu renders the array in order, so this puts HP first.
+    const next = [];
     for (const k of ['hp', 'heat', 'overshield']){
-      if (seen.has(k)) continue;
+      if (kept[k]){ next.push(kept[k]); continue; }
+      // v454: no Overshield tracker at 0 — do not create it.
+      if (k === 'overshield' && vals.overshield === 0) continue;
       // Missing — create it in our format.
       const variant = k === 'overshield' ? 'counter' : 'value-max';
       const nt = {
@@ -704,10 +721,13 @@ async function initObrSync(){
       next.push(nt);
       created.push(otLabel[k]);
     }
-    const changed = created.length > 0 || deleted.length > 0 || valueChanged;
+    const labelOf = (t) => otLabel[OT_NAME_MAP[String(t.name || '').trim().toLowerCase()]];
+    const newOrder = next.map(t => OT_NAME_MAP[String(t.name || '').trim().toLowerCase()]);
+    const reordered = oldOrder.length !== newOrder.length || oldOrder.some((k, i) => k !== newOrder[i]);
+    const changed = created.length > 0 || deleted.length > 0 || valueChanged || reordered;
     if (!changed){
       lastTokenValues = { ...vals };
-      setObrTokenStatus('Токен: ' + otName + ' — синк включён (' + ['hp', 'heat', 'overshield'].map(k => otLabel[k]).join(', ') + ')');
+      setObrTokenStatus('Токен: ' + otName + ' — синк включён (' + next.map(labelOf).join(', ') + ')');
       return;
     }
     try {
@@ -719,7 +739,7 @@ async function initObrSync(){
       });
       lastTokenValues = { ...vals };
       if (created.length || deleted.length) console.log('[lancer-ot] формат трекеров на токене: создал ' + (created.join(', ') || '—') + '; удалил ' + (deleted.join(', ') || '—'));
-      setObrTokenStatus('Токен: ' + otName + ' — записал ' + ['hp', 'heat', 'overshield'].map(k => otLabel[k] + ' ' + vals[k]).join(', '));
+      setObrTokenStatus('Токен: ' + otName + ' — записал ' + next.map(t => labelOf(t) + ' ' + t.value).join(', '));
     } catch (e){ /* the token may be gone; the next change retries */ }
   }
   // Token -> tracker: the DM (or anyone) edited a tracker on the map.
