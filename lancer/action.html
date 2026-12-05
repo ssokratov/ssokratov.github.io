@@ -41,6 +41,9 @@
 <div id="roster"></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v441: one roster card per CHARACTER — the room key and the token
+// binding are per character (pilot + callsign + mech), so the same player
+// can play two characters at once and each gets its own card.
 // v440: the roster is opt-in — entries with visible === false (the
 // tracker writes one when the toggle is off) are skipped.
 // v438: each card shows the player's token image on the left (fixed 72x72,
@@ -107,6 +110,22 @@ function dzText(d){
 }
 function row(items){ return '<div class="row">' + items.filter(Boolean).join('<span class="dot">·</span>') + '</div>'; }
 
+// v441: one roster card per CHARACTER — the binding is per character too.
+// The payload carries charKey (the suffix); old payloads without it fall
+// back to the same encoding from pilot/callsign/mech, and a payload with
+// no names at all falls back to the old per-player binding.
+function charSuffix(pilot, callsign, mech){
+  const parts = [pilot || '', callsign || '', mech || ''];
+  if (!parts.some(p => p)) return '';
+  return parts.map(s => encodeURIComponent(String(s))).join('|');
+}
+function bindKeyFor(d){
+  const pid = d.updatedBy || '';
+  if (!pid) return '';
+  const suffix = (typeof d.charKey === 'string' && d.charKey) ? d.charKey : charSuffix(d.pilot, d.callsign, d.mech);
+  return suffix ? BIND_PREFIX + pid + '/' + suffix : BIND_PREFIX + pid;
+}
+
 // --- token avatars ---
 // Binding: room metadata key lancer-tracker/bind/<player id> = { tokenId, tokenName }.
 // A card without a binding shows a fixed-size placeholder; clicking it binds
@@ -139,7 +158,7 @@ function tokenImageFor(binding){
   }
   return null;
 }
-async function bindSelectedToken(playerId){
+async function bindSelectedToken(bkey){
   const msg = document.getElementById('msg');
   let sel = [];
   try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
@@ -149,7 +168,7 @@ async function bindSelectedToken(playerId){
   const token = (items || []).find(it => it && it.type === 'IMAGE');
   if (!token){ if (msg) msg.textContent = 'Выбранное — не токен. Выбери картинку токена на карте.'; return; }
   try {
-    await OBR.room.setMetadata({ [BIND_PREFIX + playerId]: { tokenId: token.id, tokenName: token.name || '' } });
+    await OBR.room.setMetadata({ [bkey]: { tokenId: token.id, tokenName: token.name || '' } });
     if (msg) msg.textContent = 'Трекер откроется на весь экран.';
   } catch (e){ if (msg) msg.textContent = 'Не удалось привязать токен: ' + (e && e.message ? e.message : e); }
 }
@@ -184,16 +203,16 @@ async function renderRoster(metadata){
     const name = esc(pilot);
     const mech = esc(d.mech || '');
     // The player id is in the payload's updatedBy (the OBR player id the
-    // tracker pushed under).
-    const pid = d.updatedBy || '';
-    const binding = pid ? (metadata[BIND_PREFIX + pid] || null) : null;
+    // tracker pushed under); the token binding is per character (v441).
+    const bkey = bindKeyFor(d);
+    const binding = bkey ? (metadata[bkey] || null) : null;
     const found = tokenImageFor(binding);
-    if (found && found.healed && pid && binding){
-      OBR.room.setMetadata({ [BIND_PREFIX + pid]: { tokenId: found.tokenId, tokenName: binding.tokenName || '' } }).catch(() => {});
+    if (found && found.healed && bkey && binding){
+      OBR.room.setMetadata({ [bkey]: { tokenId: found.tokenId, tokenName: binding.tokenName || '' } }).catch(() => {});
     }
     const avatar = found
-      ? '<button type="button" class="avatar-btn" data-unbind="' + esc(pid) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
-      : '<button type="button" class="avatar-ph" data-bind="' + esc(pid) + '">ASSIGN SELECTED TOKEN</button>';
+      ? '<button type="button" class="avatar-btn" data-unbind="' + esc(bkey) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
+      : '<button type="button" class="avatar-ph" data-bind="' + esc(bkey) + '">ASSIGN SELECTED TOKEN</button>';
     return '<div class="player"><div class="player-main">' + avatar
       + '<div class="player-info"><div class="player-name">' + name + (mech ? ' <span>— ' + mech + '</span>' : '') + '</div>'
       + row([pairStat('HP', d.hp, d.maxHp), (typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', pairStat('Structure', d.structure, d.maxStructure), pairStat('Pilot HP', d.pilotHp, d.pilotMaxHp)])
@@ -204,14 +223,14 @@ async function renderRoster(metadata){
       + '</div>';
   }).join('');
   el.querySelectorAll('[data-bind]').forEach(btn => {
-    btn.addEventListener('click', () => { const pid = btn.getAttribute('data-bind'); if (pid) bindSelectedToken(pid); });
+    btn.addEventListener('click', () => { const bkey = btn.getAttribute('data-bind'); if (bkey) bindSelectedToken(bkey); });
   });
   el.querySelectorAll('[data-unbind]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const pid = btn.getAttribute('data-unbind');
-      if (!pid) return;
+      const bkey = btn.getAttribute('data-unbind');
+      if (!bkey) return;
       // Unbind by writing an empty binding — the placeholder comes back.
-      OBR.room.setMetadata({ [BIND_PREFIX + pid]: { tokenId: '', tokenName: '' } }).catch(() => {});
+      OBR.room.setMetadata({ [bkey]: { tokenId: '', tokenName: '' } }).catch(() => {});
     });
   });
 }

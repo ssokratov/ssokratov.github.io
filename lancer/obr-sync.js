@@ -83,7 +83,26 @@ function escapeHtml(s){
 async function initObrSync(){
   const me = await OBR.player.getId();
   const myName = await OBR.player.getName();
-  const myKey = OBR_META_PREFIX + me;
+  // v441: one room key per CHARACTER, not per player — the same player
+  // can play two characters at once (phone + browser) and each gets its
+  // own roster card. The suffix is the character's display identity
+  // (pilot + callsign + mech); the same character on two devices
+  // computes the same key and keeps mirroring (v435). The legacy flat
+  // key (one per player, v434-v440) is hidden on open, see below.
+  const LEGACY_KEY = OBR_META_PREFIX + me;
+  const BIND_PREFIX = 'lancer-tracker/bind/';
+  function charSuffix(pilot, callsign, mech){
+    const parts = [pilot || '', callsign || '', mech || ''];
+    if (!parts.some(p => p)) return '';
+    return parts.map(s => encodeURIComponent(String(s))).join('|');
+  }
+  function myCharSuffix(){
+    return charSuffix((S.pilot && S.pilot.name) || '', (S.pilot && S.pilot.callsign) || '', (S.mech && S.mech.name) || '');
+  }
+  function myKey(){
+    return OBR_META_PREFIX + me + '/' + myCharSuffix();
+  }
+  let lastRosterKey = null; // the key the tracker last published under
   // v435: one random token per tracker tab. The OBR player id is shared by
   // ALL devices of one player, so it cannot tell my own write apart from
   // another device's write — the old `updatedBy === me` guard made every
@@ -123,7 +142,7 @@ async function initObrSync(){
     } else {
       // Hide: write a hidden stub — the roster skips visible === false.
       clearTimeout(pushTimer);
-      try { await OBR.room.setMetadata({ [myKey]: { visible: false } }); } catch (e){}
+      try { await OBR.room.setMetadata({ [myKey()]: { visible: false } }); } catch (e){}
     }
   }
 
@@ -148,7 +167,8 @@ async function initObrSync(){
       evasion: get('mech.evasion'), edefense: get('mech.edef'), armor: get('mech.armor'),
       statuses: [...(S.statuses || [])],
       pilot: (S.pilot && S.pilot.name) || '', callsign: (S.pilot && S.pilot.callsign) || '', mech: (S.mech && S.mech.name) || '',
-      playerName: myName, updatedAt: stamp(), updatedBy: me, writer: myWriter, visible: true
+      playerName: myName, updatedAt: stamp(), updatedBy: me, writer: myWriter, visible: true,
+      charKey: myCharSuffix()
     };
   }
   function pushSoon(){
@@ -158,12 +178,40 @@ async function initObrSync(){
   }
   async function pushNow(){
     if (!rosterOptIn) return;
+    // v441: the room key follows the character — if the pilot, callsign
+    // or mech changed, hide the old key and move the token binding.
+    const key = myKey();
+    if (lastRosterKey && lastRosterKey !== key){
+      try { await OBR.room.setMetadata({ [lastRosterKey]: { visible: false } }); } catch (e){}
+      await moveTokenBinding(lastRosterKey, key);
+    }
+    lastRosterKey = key;
     try {
       const data = payload();
-      await OBR.room.setMetadata({ [myKey]: data });
+      await OBR.room.setMetadata({ [key]: data });
       try { localStorage.setItem(LS_UPDATED_AT, String(data.updatedAt)); } catch (e){}
       setObrStatus(true, myName);
     } catch (e){ setObrStatus(false, myName); }
+  }
+  // v441: carry the token binding along when the character key changes
+  // (rename) — the new card keeps the token avatar.
+  function keySuffix(key){
+    const p = OBR_META_PREFIX + me + '/';
+    return (typeof key === 'string' && key.startsWith(p)) ? key.slice(p.length) : '';
+  }
+  async function moveTokenBinding(oldKey, newKey){
+    try {
+      const roomMeta = await OBR.room.getMetadata();
+      const oldSuffix = keySuffix(oldKey);
+      const newSuffix = keySuffix(newKey);
+      if (!oldSuffix || !newSuffix || oldSuffix === newSuffix) return;
+      const oldBind = roomMeta && roomMeta[BIND_PREFIX + me + '/' + oldSuffix];
+      if (!oldBind || typeof oldBind !== 'object') return;
+      await OBR.room.setMetadata({
+        [BIND_PREFIX + me + '/' + newSuffix]: oldBind,
+        [BIND_PREFIX + me + '/' + oldSuffix]: { tokenId: '', tokenName: '' }
+      });
+    } catch (e){ /* the avatar can always be re-bound by hand */ }
   }
   // Reverse sync applies COMBAT TRACKERS ONLY — the numbers that change
   // mid-fight. Derived stats (evasion, edefense, armor) and maxima are
@@ -205,40 +253,56 @@ async function initObrSync(){
     if (box) box.addEventListener('change', () => { setRosterOptIn(box.checked).catch(() => {}); });
   } catch (e){}
 
-  OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey]); });
+  OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey()]); });
   // The Rules tab close button ("← Вернуться в Owlbear") — fullscreen
   // modals have no native close affordance, so the tracker closes itself.
   window.obrCloseTracker = function(){ OBR.modal.close(OBR_MODAL_ID).catch(() => {}); };
-  // v440: first open after the update — migrate the toggle. A room key
-  // holding a real character keeps me visible (toggle ON); a default
-  // blank sheet (the DM's phantom) is hidden, and a missing key stays
-  // hidden until I opt in. A hidden blank is never pulled from.
+  // v441: one room key per CHARACTER (see myKey). The legacy flat key
+  // (one per player, v434-v440) is hidden on every open until it is a
+  // stub — the tracker now publishes under the character key. First
+  // open after the update also migrates the toggle: a room key holding
+  // a real character keeps me visible (toggle ON); a default blank
+  // sheet (the DM's phantom) is hidden, and a missing key stays hidden
+  // until I opt in. A hidden blank is never pulled from.
   let myRoomData = null;
+  let legacyData = null;
   try {
     const roomMeta = await OBR.room.getMetadata();
-    myRoomData = roomMeta && roomMeta[myKey];
+    myRoomData = roomMeta && roomMeta[myKey()];
+    legacyData = roomMeta && roomMeta[LEGACY_KEY];
   } catch (e){}
+  if (legacyData && typeof legacyData === 'object' && legacyData.visible !== false){
+    try { await OBR.room.setMetadata({ [LEGACY_KEY]: { visible: false } }); } catch (e){}
+  }
   let storedOptIn = null;
   try { storedOptIn = localStorage.getItem(LS_ROSTER_OPTIN); } catch (e){}
   if (storedOptIn === null){
-    rosterOptIn = isRealRosterEntry(myRoomData);
+    rosterOptIn = isRealRosterEntry(myRoomData) || isRealRosterEntry(legacyData);
     try { localStorage.setItem(LS_ROSTER_OPTIN, rosterOptIn ? '1' : '0'); } catch (e){}
     if (!rosterOptIn && myRoomData && typeof myRoomData === 'object' && myRoomData.visible !== false){
-      try { await OBR.room.setMetadata({ [myKey]: { visible: false } }); } catch (e){}
+      try { await OBR.room.setMetadata({ [myKey()]: { visible: false } }); } catch (e){}
       myRoomData = null;
     }
   } else {
     rosterOptIn = storedOptIn === '1';
   }
+  lastRosterKey = myKey();
   applyRosterToggle();
   setObrStatus(true, myName);
   // On open, pull the room state if it is newer than this sheet (another
   // device of mine may hold the freshest numbers); otherwise push local.
   // A plain push-on-open used to clobber the other device's newer numbers.
+  // The legacy key counts only when it holds this same character.
   let pulled = false;
   try {
-    const roomData = myRoomData;
     const localTs = +(localStorage.getItem(LS_UPDATED_AT) || 0);
+    let roomData = myRoomData;
+    if (legacyData && typeof legacyData.updatedAt === 'number'
+        && legacyData.pilot === ((S.pilot && S.pilot.name) || '')
+        && legacyData.mech === ((S.mech && S.mech.name) || '')
+        && (!roomData || typeof roomData.updatedAt !== 'number' || legacyData.updatedAt > roomData.updatedAt)){
+      roomData = legacyData;
+    }
     if (roomData && typeof roomData.updatedAt === 'number' && roomData.updatedAt > localTs) {
       pulled = applyRemote(roomData);
     }
