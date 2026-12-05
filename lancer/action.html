@@ -35,7 +35,7 @@
   .stat-grid { display:grid; grid-template-columns:auto auto 1fr; gap:2px 10px; align-items:center; margin-bottom:2px; }
   .sg-label { color:#9aa7b5; font-size:11px; }
   .sg-value { font-size:13px; font-weight:700; text-align:right; }
-  .sg-value.hp { color:#ff6b6b; }
+  .sg-value.hp { color:#51cf66; }
   .sg-value.heat { color:#f08c00; }
   .sg-max { color:#9aa7b5; font-weight:400; }
   .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; white-space:nowrap; }
@@ -52,14 +52,16 @@
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
-// v460: Armor is gone from the roster (Evasion and E-Def only), and
-// the popover is narrower (300px) — the roster tab stays small on the
-// scene. v459: the roster stats are two rows, one per stat — HP |
-// current/max | shields (Structure), Heat | current/max | nuclear
-// (Reactor Stress). The words Structure and Reactor Stress are gone;
-// the icons alone carry them. The digits are smaller so the lines stay
-// narrow, and only HP (red) and Heat (orange) keep a color on the
-// current value.
+// v461: the HP current value is green (#51cf66, the tracker's HP
+// green — the same green as the HP ring and the HP bar on the map),
+// not red anymore. v460: Armor is gone from the roster (Evasion and
+// E-Def only), and the popover is narrower (300px) — the roster tab
+// stays small on the scene. v459: the roster stats are two rows, one
+// per stat — HP | current/max | shields (Structure), Heat |
+// current/max | nuclear (Reactor Stress). The words Structure and
+// Reactor Stress are gone; the icons alone carry them. The digits are
+// smaller so the lines stay narrow, and only HP and Heat keep a color
+// on the current value (HP green, Heat orange).
 // v456: only the GM binds/unbinds tokens and removes players from the
 // roster — the role comes from OBR.player.getRole(); players see the
 // avatar and the stats but no bind placeholder, no unbind X and no
