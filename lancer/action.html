@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lancer Tracker — Owlbear</title>
 <style>
-  body { margin:0; background:#171c24; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; padding:12px; box-sizing:border-box; }
+  body { margin:0; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; padding:12px; box-sizing:border-box; }
   #openBtn { display:block; width:100%; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-top:8px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border:1px solid #2c3542; border-radius:8px; padding:5px 10px; margin-bottom:5px; background:#1e2530; }
@@ -123,6 +123,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v463: the popover has no own background anymore — the body background
+// is gone, so the roster shows Owlbear's native popover background,
+// like the other extensions. The cards keep their own panel background.
 // v462: fit the popover height to the content — no fixed/minimum height,
 // so the roster tab stays small and can stay open on the scene. Runs
 // after every render (and on resize / font load, which can shift the
