@@ -38,7 +38,7 @@
   .sg-value.hp { color:#ff6b6b; }
   .sg-value.heat { color:#f08c00; }
   .sg-max { color:#9aa7b5; font-weight:400; }
-  .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; }
+  .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; white-space:nowrap; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
   .badges { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
@@ -52,11 +52,14 @@
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
-// v459: the roster stats are two rows, one per stat — HP | current/max |
-// shields (Structure), Heat | current/max | nuclear (Reactor Stress).
-// The words Structure and Reactor Stress are gone; the icons alone
-// carry them. The digits are smaller so the lines stay narrow,
-// and only HP (red) and Heat (orange) keep a color on the current value.
+// v460: Armor is gone from the roster (Evasion and E-Def only), and
+// the popover is narrower (300px) — the roster tab stays small on the
+// scene. v459: the roster stats are two rows, one per stat — HP |
+// current/max | shields (Structure), Heat | current/max | nuclear
+// (Reactor Stress). The words Structure and Reactor Stress are gone;
+// the icons alone carry them. The digits are smaller so the lines stay
+// narrow, and only HP (red) and Heat (orange) keep a color on the
+// current value.
 // v456: only the GM binds/unbinds tokens and removes players from the
 // roster — the role comes from OBR.player.getRole(); players see the
 // avatar and the stats but no bind placeholder, no unbind X and no
@@ -71,10 +74,11 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // v451: the roster is narrow now (popover 400x720) — the name is the
 // callsign only (pilot and mech names dropped), Pilot HP is gone, and
 // Danger Zone is a shimmering tag at the bottom (dzGlow) with the
-// status badges. v459: the stats are two rows — HP | current/max |
-// shields (Structure), Heat | current/max | nuclear (Reactor Stress);
-// the words Structure and Reactor Stress are gone. Then a compact
-// Overshield / Evasion / E-Def / Armor row.
+// status badges. v460: Armor is gone from the roster; v459: the stats
+// are two rows — HP | current/max | shields (Structure), Heat |
+// current/max | nuclear (Reactor Stress); the words Structure and
+// Reactor Stress are gone. Then a compact Overshield / Evasion / E-Def
+// row.
 // v441: one roster card per CHARACTER — the room key and the token
 // binding are per character (pilot + callsign + mech), so the same player
 // can play two characters at once and each gets its own card.
@@ -282,7 +286,7 @@ async function renderRoster(metadata){
     return '<div class="player"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
       + grid
-      + row([(typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', numStat('Evasion', d.evasion), numStat('E-Def', d.edefense), numStat('Armor', d.armor)])
+      + row([(typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', numStat('Evasion', d.evasion), numStat('E-Def', d.edefense)])
       + '</div></div>'
       + statusBadges(d)
       + '</div>';
