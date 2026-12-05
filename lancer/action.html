@@ -10,11 +10,14 @@
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border:1px solid #2c3542; border-radius:8px; padding:5px 10px; margin-bottom:5px; background:#1e2530; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
-  .avatar { width:72px; height:72px; flex:0 0 72px; border-radius:8px; object-fit:cover; background:#171c24; }
-  .avatar-btn { width:72px; height:72px; flex:0 0 72px; padding:0; border:0; background:none; cursor:pointer; position:relative; border-radius:8px; }
+  .avatar-col { flex:0 0 72px; display:flex; flex-direction:column; gap:4px; }
+  .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; background:#171c24; }
+  .avatar-btn { width:72px; height:72px; padding:0; border:0; background:none; cursor:pointer; position:relative; border-radius:8px; }
   .avatar-btn .avatar { display:block; }
   .avatar-btn::after { content:'✕'; position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:rgba(0,0,0,.65); color:#e8ecf1; font:700 10px/16px Roboto, sans-serif; text-align:center; }
-  .avatar-ph { width:72px; height:72px; flex:0 0 72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
+  .avatar-ph { width:72px; height:72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
+  .avatar-ph-static { cursor:default; }
+  .avatar-del { width:72px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; margin-bottom:2px; }
   .player-name span { color:#9aa7b5; font-weight:400; }
@@ -41,6 +44,14 @@
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v456: only the GM binds/unbinds tokens and removes players from the
+// roster — the role comes from OBR.player.getRole(); players see the
+// avatar and the stats but no bind placeholder, no unbind X and no
+// delete button. The delete button sits under the avatar and hides the
+// card by writing a {visible:false} stub to the character's room key
+// (the same stub the tracker's own roster toggle writes) — the player's
+// sheet is untouched, and the card comes back when their tracker next
+// pushes (so an absent player reappears when they return).
 // v452: the open button is an orange outline at the bottom of the
 // roster, and the "tracker opens full screen" hint text is gone (the
 // error line stays, hidden, and only shows if opening fails).
@@ -68,6 +79,10 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 const MODAL_ID = 'lancer-tracker/modal';
 const OBR_META_PREFIX = 'lancer-tracker/p/';
 const BIND_PREFIX = 'lancer-tracker/bind/';
+// v456: the GM role — fetched once on ready; defaults to PLAYER (fail
+// closed) so the bind/delete controls stay hidden until the role is
+// confirmed.
+let myRole = 'PLAYER';
 async function openTracker(){
   try {
     await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
@@ -182,6 +197,7 @@ function tokenImageFor(binding){
   return null;
 }
 async function bindSelectedToken(bkey){
+  if (myRole !== 'GM') return; // v456: only the GM binds tokens
   let sel = [];
   try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
   if (!sel.length){ showMsg('Сначала выбери токен на карте.'); return; }
@@ -206,17 +222,17 @@ async function renderRoster(metadata){
   const el = document.getElementById('roster');
   const players = Object.keys(metadata || {})
     .filter(k => k.startsWith(OBR_META_PREFIX))
-    .map(k => metadata[k])
+    .map(k => ({ key: k, d: metadata[k] }))
     // v440: hidden stubs (visible === false) are skipped — the tracker
     // writes one when the roster toggle is off.
-    .filter(d => d && typeof d === 'object' && d.visible !== false)
-    .sort((a, b) => String(a.pilot || a.playerName || '').localeCompare(String(b.pilot || b.playerName || '')));
+    .filter(({ d }) => d && typeof d === 'object' && d.visible !== false)
+    .sort((a, b) => String(a.d.pilot || a.d.playerName || '').localeCompare(String(b.d.pilot || b.d.playerName || '')));
   if (!players.length){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
   }
   if (!cachedItems) await refreshSceneItems();
-  el.innerHTML = players.map(d => {
+  el.innerHTML = players.map(({ key, d }) => {
     // v451: the name is the callsign only — the pilot and mech names
     // are dropped so the popover can be much narrower. Fall back to
     // the pilot name (then the player name) when there is no callsign.
@@ -230,10 +246,20 @@ async function renderRoster(metadata){
     if (found && found.healed && bkey && binding){
       OBR.room.setMetadata({ [bkey]: { tokenId: found.tokenId, tokenName: binding.tokenName || '' } }).catch(() => {});
     }
+    // v456: only the GM binds/unbinds — players see a plain avatar (or
+    // a static "no token" placeholder) with no click target.
+    const isGM = myRole === 'GM';
     const avatar = found
-      ? '<button type="button" class="avatar-btn" data-unbind="' + esc(bkey) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
-      : '<button type="button" class="avatar-ph" data-bind="' + esc(bkey) + '">ASSIGN SELECTED TOKEN</button>';
-    return '<div class="player"><div class="player-main">' + avatar
+      ? (isGM
+        ? '<button type="button" class="avatar-btn" data-unbind="' + esc(bkey) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
+        : '<img class="avatar" src="' + esc(found.url) + '" alt="">')
+      : (isGM
+        ? '<button type="button" class="avatar-ph" data-bind="' + esc(bkey) + '">ASSIGN SELECTED TOKEN</button>'
+        : '<div class="avatar-ph avatar-ph-static">Нет токена</div>');
+    // v456: the GM's delete button sits under the avatar — it hides the
+    // card (an absent player) by writing a hidden stub to the room key.
+    const delBtn = isGM ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
+    return '<div class="player"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
       + row([pairStat('HP', d.hp, d.maxHp), (typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', pairStat('Structure', d.structure, d.maxStructure)])
       + row([pairStat('Heat', d.heat, d.heatMax), pairStat('Reactor Stress', d.stress, d.maxStress)])
@@ -247,16 +273,29 @@ async function renderRoster(metadata){
   });
   el.querySelectorAll('[data-unbind]').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (myRole !== 'GM') return; // v456: only the GM unbinds
       const bkey = btn.getAttribute('data-unbind');
       if (!bkey) return;
       // Unbind by writing an empty binding — the placeholder comes back.
       OBR.room.setMetadata({ [bkey]: { tokenId: '', tokenName: '' } }).catch(() => {});
     });
   });
+  // v456: the GM removes an absent player from the roster — a hidden
+  // stub on the character's room key (the roster skips visible === false).
+  el.querySelectorAll('[data-del]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (myRole !== 'GM') return;
+      const rkey = btn.getAttribute('data-del');
+      if (!rkey) return;
+      OBR.room.setMetadata({ [rkey]: { visible: false } }).then(() => showMsg('Игрок убран из ростера.')).catch(() => {});
+    });
+  });
   fitHeight();
 }
 OBR.onReady(async () => {
   try {
+    // v456: the role decides who sees the bind/delete controls.
+    try { myRole = await OBR.player.getRole(); } catch (e){ myRole = 'PLAYER'; }
     await refreshSceneItems();
     renderRoster(await OBR.room.getMetadata());
     OBR.room.onMetadataChange(renderRoster);
