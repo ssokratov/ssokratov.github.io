@@ -275,7 +275,7 @@ async function initObrSync(){
   // The tracker is the source of truth on bind (live) and while it is
   // open; on open it was asleep, so it adopts from the room/token
   // instead of pushing its stale sheet over them (v447 — see
-  // adoptTokenOnOpen). While the tracker is open, edits on the token
+  // adoptTokenValues). While the tracker is open, edits on the token
   // flow back into the sheet (clamped to local maxima; maxima are never
   // taken from the token).
   // The sync does not depend on the roster opt-in — binding is its own
@@ -458,12 +458,13 @@ async function initObrSync(){
   // that agree win: room == token -> adopt the token (the sheet is
   // stale); room == sheet -> push the sheet (the token is stale);
   // otherwise (or no room payload) -> adopt the token (it is live).
-  // Runs only on open (isInit); a live rebind still pushes the sheet.
-  async function adoptTokenOnOpen(){
+  // Runs on open (isInit) and on tab resume (v448) — a live rebind
+  // still pushes the sheet. waitMs lets the background bridge land
+  // (its debounce is 300 ms) so the room reflects the token before we
+  // arbitrate.
+  async function adoptTokenValues(waitMs){
     if (!currentBinding || !currentBinding.tokenId) return;
-    // Let the background bridge land (its debounce is 300 ms) so the
-    // room reflects the token before we arbitrate.
-    await new Promise(r => setTimeout(r, 500));
+    if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
     let items;
     try { items = await OBR.scene.items.getItems([currentBinding.tokenId]); } catch (e){ return; }
     let token = (items || [])[0] || null;
@@ -524,12 +525,38 @@ async function initObrSync(){
       currentBinding = { tokenId: b.tokenId, tokenName: b.tokenName || '' };
       lastTokenValues = null;
       if (isInit){
-        await adoptTokenOnOpen();
+        await adoptTokenValues(500);
       } else {
         await pushTokenNow();
       }
     }
   }
+
+  // v448: a phone tab that was backgrounded (another tab, minimised
+  // browser, locked phone) may have missed room/token changes — the
+  // subscriptions do not replay them on resume, and the page is not
+  // reloaded, so init does not re-run. Re-sync when the tab becomes
+  // visible again, with the same arbitration as on open.
+  let lastResyncAt = 0;
+  async function resyncOnResume(){
+    if (document.hidden) return;
+    const now = Date.now();
+    if (now - lastResyncAt < 2000) return;
+    lastResyncAt = now;
+    try {
+      const meta = await OBR.room.getMetadata();
+      const roomData = meta && meta[myKey()];
+      if (roomData && typeof roomData.updatedAt === 'number'){
+        const localTs = +(localStorage.getItem(LS_UPDATED_AT) || 0);
+        if (roomData.updatedAt > localTs) applyRemote(roomData);
+      }
+      await adoptTokenValues(300);
+    } catch (e){}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) resyncOnResume().catch(() => {});
+  });
+  window.addEventListener('focus', () => { resyncOnResume().catch(() => {}); });
 
   // Hook every local mutation through save() — HP taps, status toggles,
   // rest/repair, everything that calls save() pushes to the room.
