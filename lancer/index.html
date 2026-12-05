@@ -845,9 +845,23 @@
   .drive-busy { display:inline-flex; align-items:center; gap:8px; }
   .drive-spinner { width:15px; height:15px; border:2px solid var(--line); border-top-color:var(--hud-amber); border-radius:50%; animation:driveSpin .7s linear infinite; flex:0 0 auto; }
   @keyframes driveSpin { to { transform:rotate(360deg); } }
+  /* v443: startup Drive gate — covers the screen until the Drive sync
+     resolves, so the player cannot edit a stale local sheet before the
+     session numbers are pulled in. */
+  #driveSyncGate { display:none; position:fixed; inset:0; z-index:9999; background:rgba(23,28,36,.94); align-items:center; justify-content:center; text-align:center; padding:24px; }
+  #driveSyncGate .drive-gate-card { display:flex; flex-direction:column; align-items:center; gap:12px; max-width:340px; }
+  #driveSyncGate .drive-spinner { width:28px; height:28px; border-width:3px; }
+  #driveSyncGate p { margin:0; }
 </style>
 </head>
 <body>
+<div id="driveSyncGate" role="status" aria-live="polite">
+  <div class="drive-gate-card">
+    <span class="drive-spinner" aria-hidden="true"></span>
+    <p>Синхронизирую с Google Drive…</p>
+    <p class="dim">Подтягиваю последнюю версию профиля, прежде чем можно будет менять лист.</p>
+  </div>
+</div>
 <nav id="mainNav">
   <div class="nav-lens" id="navLens"></div>
   <button id="tabMechBtn" class="active" onclick="showTab('mech')" aria-label="Мех"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="7" x2="12" y2="4.5"/><rect x="10.8" y="2.5" width="2.4" height="2" fill="currentColor" stroke="none"/><rect x="3" y="7" width="18" height="13" rx="1"/><rect x="7" y="11" width="2.6" height="2.6" fill="currentColor" stroke="none"/><rect x="14.4" y="11" width="2.6" height="2.6" fill="currentColor" stroke="none"/><line x1="9" y1="16.5" x2="15" y2="16.5"/></svg></button>
@@ -1328,7 +1342,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v442</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v443</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -2311,6 +2325,34 @@ async function uploadDirtyActiveDriveProfile(){
   const hasPending=driveSaveTimers.has(profile.id)||pendingDriveSnapshots.has(profile.id)||driveInFlightUploads.has(profile.id)||queuedDriveSnapshots.has(profile.id);
   if(hasPending) await flushPendingDriveSave(profile.id);
   else await uploadActiveProfile(makeDriveSnapshot(profile,S));
+}
+// v443: startup Drive gate — no edits before the Drive sync resolves.
+// The page loads the local sheet instantly while the Drive check runs in
+// the background; if the player edits in that window, the local sheet
+// turns dirty, the sync refuses to adopt the remote, and the fresh edit
+// (newer timestamp) wins last-writer-wins at upload — wiping the session
+// numbers. The gate covers the screen until the sync (and the follow-up
+// upload of local edits) settles, with a 15s cap: a slow or dead Drive
+// must never lock the tracker. Standalone only — inside Owlbear the room
+// sync is the source of truth, so the modal opens without the pause.
+let driveGateTimer = null;
+function showDriveGate(){
+  const g = document.getElementById('driveSyncGate');
+  if (g) g.style.display = 'flex';
+  clearTimeout(driveGateTimer);
+  driveGateTimer = setTimeout(() => {
+    setDriveStatus('Не удалось свериться с Google Drive — работаю локально.');
+    hideDriveGate();
+  }, 15000);
+}
+function hideDriveGate(){
+  clearTimeout(driveGateTimer);
+  const g = document.getElementById('driveSyncGate');
+  if (g) g.style.display = 'none';
+}
+function awaitDriveGate(promise){
+  showDriveGate();
+  Promise.resolve(promise).then(() => hideDriveGate(), () => hideDriveGate());
 }
 // v298: тихий рефреш токена Google Drive. Access-токен Google живёт всего 1 час —
 // продлить его нельзя, но можно молча получить новый через requestAccessToken({prompt:''}):
@@ -7351,14 +7393,22 @@ function luCore(){
 }
 bind(); bindDlgHistory(); recalcDerived(); save(); initDb(); renderLists(); renderCounters(); applyLang(); maybeOpenStart();
 const cachedDriveToken=loadCachedDriveToken();
+// v443: the Drive gate runs standalone only — inside Owlbear the room
+// sync is the source of truth, so the modal opens without the pause.
+const driveGateStandalone = window.self === window.top;
 if(cachedDriveToken){
   driveAccessToken=cachedDriveToken; driveRemembered=true; localStorage.setItem(DRIVE_REMEMBER_KEY,'1'); updateDriveAuthButton();
-  void syncDriveProfiles().then(synced=>synced?uploadDirtyActiveDriveProfile().catch(showDriveSyncError):undefined);
+  const syncFlow=syncDriveProfiles().then(synced=>synced?uploadDirtyActiveDriveProfile().catch(showDriveSyncError):undefined);
+  if (driveGateStandalone) awaitDriveGate(syncFlow);
 } else if (driveRemembered){
   // v298: токен протух, но Drive подключён — пробуем молча обновить; кнопка — только если не вышло.
+  if (driveGateStandalone) showDriveGate();
   void tryRefreshDriveTokenSilently().then(ok=>{
-    if (ok){ void syncDriveProfiles().then(synced=>synced?uploadDirtyActiveDriveProfile().catch(showDriveSyncError):undefined); }
-    else maybeShowDriveResumePrompt();
+    if (ok){
+      const syncFlow=syncDriveProfiles().then(synced=>synced?uploadDirtyActiveDriveProfile().catch(showDriveSyncError):undefined);
+      if (driveGateStandalone) syncFlow.then(() => hideDriveGate(), () => hideDriveGate());
+    }
+    else { if (driveGateStandalone) hideDriveGate(); maybeShowDriveResumePrompt(); }
   });
 } else maybeShowDriveResumePrompt();
 </script>
