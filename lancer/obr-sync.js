@@ -6,10 +6,14 @@
 // and shares the global scope with this module.
 //
 // Protocol (room metadata is the transport, Owlbear syncs it — no server):
-//   key: 'lancer-tracker/p/<OBR player id>' — one key per player, so two
-//   players writing at once cannot wipe each other (same pattern as the
-//   Grindstone OBR extension). setMetadata merges keys, it does not
-//   replace the whole room metadata.
+//   key: 'lancer-tracker/p/<player id>/<pilot|callsign|mech>' — one key
+//   per CHARACTER (v441), so the same player can play two characters at
+//   once and each gets its own roster card; the same character on two
+//   devices computes the same key and keeps mirroring (v435). The token
+//   binding is per character too
+//   ('lancer-tracker/bind/<player id>/<character>'), with the old
+//   per-player binding as a fallback. Renames hide the old key and move
+//   the binding; the legacy flat key is hidden on open.
 //   payload: { hp, maxHp, pilotHp, pilotMaxHp, structure, maxStructure,
 //              stress, maxStress, heat, heatMax, overshield, evasion,
 //              edefense, armor, statuses[], pilot, mech, playerName,
@@ -34,7 +38,16 @@
 //   the other device's newer numbers (v435).
 //   updatedAt is a Lamport-style stamp (max(wall clock, last seen + 1))
 //   so device clock skew cannot shadow a genuinely newer write.
-//   v440: the roster is OPT-IN — the tracker publishes my sheet only
+//   v442: Owl Trackers — the bound token's HP / Heat / Pilot HP /
+//   Overshield trackers sync with this sheet, both ways, while the token
+//   is bound. Only trackers that already exist on the token are touched
+//   (nothing is created or deleted — the DM decides what is tracked).
+//   The tracker is the source of truth on bind and on open; while the
+//   tracker is open, edits on the token flow back into the sheet
+//   (clamped to local maxima; maxima are never taken from the token).
+//   The sync does not depend on the roster opt-in — binding is its own
+//   explicit act. Owl Trackers itself need not be installed for this to
+//   run: without it the writes are just data nobody renders.
 //   while the "Показывать меня в ростере" toggle is on (Rules tab, OBR
 //   block; state in localStorage, default OFF). Turning it off writes a
 //   hidden stub { visible: false } under my key; the roster skips it.
@@ -242,10 +255,190 @@ async function initObrSync(){
     } finally { applyingRemote = false; }
   }
 
+  // v442: Owl Trackers — sync the bound token's HP / Heat / Pilot HP /
+  // Overshield trackers with this sheet, both ways, while the token is
+  // bound. Only trackers that already exist on the token are touched
+  // (nothing is created or deleted — the DM decides what is tracked).
+  // The tracker is the source of truth on bind and on open; while the
+  // tracker is open, edits on the token flow back into the sheet
+  // (clamped to local maxima; maxima are never taken from the token).
+  // The sync does not depend on the roster opt-in — binding is its own
+  // explicit act. (Owl Trackers itself need not be installed for this
+  // to run: without it the writes are just data nobody renders.)
+  const OT_KEY = 'com.owl-trackers/trackers';
+  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'pilot hp': 'pilotHp', 'overshield': 'overshield' };
+  let currentBinding = null; // {tokenId, tokenName} of my character's token
+  let lastTokenValues = null; // the four values as last written/read on the token
+  let applyingToken = false; // applying token values — suppress the token echo push
+  let tokenTimer = null;
+  let sceneTimer = null;
+
+  function myBindKey(){
+    return BIND_PREFIX + me + '/' + myCharSuffix();
+  }
+  function legacyBindKey(){
+    return BIND_PREFIX + me;
+  }
+  // The binding for my character: the per-character key first (v441),
+  // the old per-player key as a fallback (bound before v441).
+  function bindingFrom(meta){
+    if (!meta) return null;
+    const b = meta[myBindKey()];
+    if (b && typeof b === 'object' && b.tokenId) return b;
+    const lb = meta[legacyBindKey()];
+    if (lb && typeof lb === 'object' && lb.tokenId) return lb;
+    return null;
+  }
+  function sheetTokenValues(){
+    return {
+      hp: Math.max(0, Math.floor(get('mech.hp') || 0)),
+      heat: Math.max(0, Math.floor(get('mech.heat') || 0)),
+      pilotHp: Math.max(0, Math.floor(get('pilot.hp') || 0)),
+      overshield: Math.max(0, Math.floor(get('mech.overshield') || 0))
+    };
+  }
+  // Read the four named trackers off a token item (only the ones that
+  // exist; value/value-max variants only — a checkbox named "HP" is a
+  // misconfiguration and is left alone).
+  function otValuesFrom(item){
+    const out = {};
+    const meta = item && item.metadata;
+    const trackers = meta && Array.isArray(meta[OT_KEY]) ? meta[OT_KEY] : null;
+    if (!trackers) return out;
+    for (const t of trackers){
+      if (!t || typeof t.name !== 'string') continue;
+      const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
+      if (!k || out[k] !== undefined) continue;
+      const v = t.variant;
+      if (!v || (v.type !== 'value' && v.type !== 'value-max') || typeof v.value !== 'number') continue;
+      out[k] = v.value;
+    }
+    return out;
+  }
+  // Resolve my token among the scene items: by the bound id first, then
+  // by a unique name match (the id dies with the scene). Returns the item
+  // or null; heals the binding when the name match finds a new id.
+  function resolveToken(items){
+    if (!currentBinding) return null;
+    const list = items || [];
+    if (currentBinding.tokenId){
+      const byId = list.find(it => it && it.id === currentBinding.tokenId);
+      if (byId) return byId;
+    }
+    if (currentBinding.tokenName){
+      const byName = list.filter(it => it && it.type === 'IMAGE' && it.name === currentBinding.tokenName);
+      if (byName.length === 1){
+        const found = byName[0];
+        if (found.id !== currentBinding.tokenId){
+          currentBinding = { tokenId: found.id, tokenName: currentBinding.tokenName };
+          OBR.room.setMetadata({ [myBindKey()]: currentBinding }).catch(() => {});
+        }
+        return found;
+      }
+    }
+    return null;
+  }
+  function pushTokenSoon(){
+    if (applyingToken || !currentBinding) return;
+    clearTimeout(tokenTimer);
+    tokenTimer = setTimeout(pushTokenNow, 300);
+  }
+  async function pushTokenNow(){
+    if (applyingToken) return;
+    if (!currentBinding || !currentBinding.tokenId) return;
+    let items;
+    try { items = await OBR.scene.items.getItems([currentBinding.tokenId]); } catch (e){ return; }
+    let token = (items || [])[0] || null;
+    if (!token){
+      // The id died with the scene — try a unique name match.
+      try {
+        const all = await OBR.scene.items.getItems();
+        token = resolveToken(all);
+      } catch (e){ token = null; }
+      if (!token) return;
+    }
+    const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : null;
+    if (!trackers) return; // no Owl Trackers on this token — nothing to sync
+    const vals = sheetTokenValues();
+    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax'), pilotHp: get('pilot.hpMax') };
+    let changed = false;
+    const next = trackers.map(t => {
+      if (!t || typeof t.name !== 'string') return t;
+      const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
+      if (!k) return t;
+      const v = t.variant;
+      if (!v || (v.type !== 'value' && v.type !== 'value-max')) return t;
+      const nv = { ...t, variant: { ...v, value: vals[k] } };
+      // Overshield has no maximum in the tracker — never touch max.
+      if (v.type === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.variant.max = maxima[k];
+      if (nv.variant.value !== v.value || nv.variant.max !== v.max) changed = true;
+      return nv;
+    });
+    if (!changed){ lastTokenValues = { ...vals }; return; }
+    try {
+      await OBR.scene.items.updateItems([token.id], (draft) => {
+        const item = draft[0];
+        if (!item) return;
+        if (!item.metadata) item.metadata = {};
+        item.metadata[OT_KEY] = next;
+      });
+      lastTokenValues = { ...vals };
+    } catch (e){ /* the token may be gone; the next change retries */ }
+  }
+  // Token -> tracker: the DM (or anyone) edited a tracker on the map.
+  // Apply only values that differ from the last ones I wrote — my own
+  // writes echo back through onChange and are ignored here.
+  function applyTokenValues(values){
+    if (!values || !lastTokenValues) return;
+    const next = {};
+    let any = false;
+    for (const k of ['hp', 'heat', 'pilotHp', 'overshield']){
+      if (typeof values[k] !== 'number' || values[k] === lastTokenValues[k]) continue;
+      next[k] = values[k];
+      any = true;
+    }
+    if (!any) return;
+    applyingToken = true;
+    try {
+      if (typeof next.hp === 'number') set('mech.hp', Math.max(0, Math.min(next.hp, get('mech.hpMax') || next.hp)));
+      if (typeof next.heat === 'number') set('mech.heat', Math.max(0, Math.min(next.heat, get('mech.heatMax') || next.heat)));
+      if (typeof next.pilotHp === 'number') set('pilot.hp', Math.max(0, Math.min(next.pilotHp, get('pilot.hpMax') || next.pilotHp)));
+      if (typeof next.overshield === 'number') set('mech.overshield', Math.max(0, next.overshield));
+      save(); renderCounters(); renderLists();
+      lastTokenValues = { ...lastTokenValues, ...next };
+    } finally { applyingToken = false; }
+  }
+  function onSceneItems(items){
+    if (!currentBinding) return;
+    clearTimeout(sceneTimer);
+    sceneTimer = setTimeout(() => {
+      const token = resolveToken(items);
+      if (!token) return;
+      const values = otValuesFrom(token);
+      if (lastTokenValues === null) lastTokenValues = values;
+      applyTokenValues(values);
+    }, 300);
+  }
+  // The binding changed (bound, unbound, or healed by the roster): start
+  // or stop the token sync. On bind the tracker is the source of truth.
+  async function onBindingMeta(metadata, isInit){
+    const b = bindingFrom(metadata);
+    const same = b && currentBinding && b.tokenId === currentBinding.tokenId;
+    if (!b){
+      if (currentBinding){ currentBinding = null; lastTokenValues = null; clearTimeout(tokenTimer); }
+      return;
+    }
+    if (!same || isInit){
+      currentBinding = { tokenId: b.tokenId, tokenName: b.tokenName || '' };
+      lastTokenValues = null;
+      await pushTokenNow();
+    }
+  }
+
   // Hook every local mutation through save() — HP taps, status toggles,
   // rest/repair, everything that calls save() pushes to the room.
   const origSave = window.save;
-  window.save = function(){ origSave(); pushSoon(); };
+  window.save = function(){ origSave(); pushSoon(); pushTokenSoon(); };
 
   // v440: the roster opt-in toggle in the OBR block (Rules tab).
   try {
@@ -253,7 +446,7 @@ async function initObrSync(){
     if (box) box.addEventListener('change', () => { setRosterOptIn(box.checked).catch(() => {}); });
   } catch (e){}
 
-  OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey()]); });
+  OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey()]); onBindingMeta(metadata, false).catch(() => {}); });
   // The Rules tab close button ("← Вернуться в Owlbear") — fullscreen
   // modals have no native close affordance, so the tracker closes itself.
   window.obrCloseTracker = function(){ OBR.modal.close(OBR_MODAL_ID).catch(() => {}); };
@@ -308,4 +501,11 @@ async function initObrSync(){
     }
   } catch (e){ /* fall through to pushing local */ }
   if (!pulled) setTimeout(pushNow, 1000);
+  // v442: Owl Trackers — subscribe to scene changes and start the token
+  // sync if this character already has a token bound.
+  try { OBR.scene.items.onChange((items) => { onSceneItems(items); }); } catch (e){}
+  try {
+    const meta = await OBR.room.getMetadata();
+    await onBindingMeta(meta, true);
+  } catch (e){}
 }
