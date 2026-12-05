@@ -49,6 +49,7 @@ function lsStatusIdsFrom(items, tokenId){
 
 let lastSeenAt = 0;
 let syncTimer = null;
+const bgLastMarkerSet = new Map(); // v450: per-token marker baseline for the status bridge
 const myWriter = 'bg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
 function stamp(){
@@ -130,17 +131,37 @@ async function bridgeOnce(){
       next.overshield = Math.max(0, vals.overshield);
       any = true;
     }
-    // v449: statuses — the token's marker statuses (shared only) into
-    // the payload's statuses array; the payload's extras (Danger Zone,
-    // Down and Out, Burn) are kept, the token's customs are ignored.
+    // v449/v450: statuses — the token's marker statuses (shared only)
+    // into the payload's statuses array; the payload's extras (Danger
+    // Zone, Down and Out, Burn) are kept, the token's customs are
+    // ignored. v450: bridge only CHANGES against a per-token baseline.
+    // The old absolute take wiped the payload's statuses whenever the
+    // token had no markers — e.g. the marker sync had not run yet —
+    // which is why the roster lost its statuses. A missing marker only
+    // means "removed" when the token HAD it last time; on first sight
+    // of a token only additions are bridged, never removals.
     const tokenShared = lsStatusIdsFrom(items, token.id).filter(id => LS_STATUS_BY_ID[id]).map(id => LS_STATUS_BY_ID[id]);
     const payloadStatuses = Array.isArray(data.statuses) ? data.statuses : [];
     const payloadExtras = payloadStatuses.filter(n => !LS_STATUS_BY_NAME[n]);
-    const nextStatuses = payloadExtras.concat(LS_STATUS_ORDER.filter(n => tokenShared.includes(n)));
+    const payloadShared = payloadStatuses.filter(n => LS_STATUS_BY_NAME[n]);
+    const baselineStr = bgLastMarkerSet.get(pkey);
+    const baseline = baselineStr ? new Set(baselineStr.split(',').filter(Boolean)) : null;
+    const current = new Set(tokenShared);
+    let added, removed;
+    if (!baseline){
+      added = tokenShared.filter(n => !payloadShared.includes(n));
+      removed = [];
+    } else {
+      added = tokenShared.filter(n => !baseline.has(n));
+      removed = [...baseline].filter(n => !current.has(n));
+    }
+    bgLastMarkerSet.set(pkey, tokenShared.slice().sort().join(','));
+    const newShared = LS_STATUS_ORDER.filter(n => (payloadShared.includes(n) || added.includes(n)) && !removed.includes(n));
+    const nextStatuses = payloadExtras.concat(newShared);
     if (payloadStatuses.slice().sort().join(',') !== nextStatuses.slice().sort().join(',')){
       next.statuses = nextStatuses;
       any = true;
-      statusLogs[pkey] = nextStatuses.filter(n => LS_STATUS_BY_NAME[n]).join(', ') || 'нет';
+      statusLogs[pkey] = newShared.join(', ') || 'нет';
     }
     if (!any) continue;
     updates[pkey] = { ...data, ...next, updatedAt: stamp(), writer: myWriter };

@@ -391,8 +391,16 @@ async function initObrSync(){
     const wantSet = new Set(want);
     const curShared = current.filter(id => LS_STATUS_BY_ID[id]);
     const curCustom = current.filter(id => !LS_STATUS_BY_ID[id]);
+    // v450: the token's last known set is the baseline. A marker is only
+    // deleted when the token HAD it last time and the sheet no longer
+    // wants it — a marker the DM just added (not in the baseline, not
+    // wanted yet) is left alone for the onChange apply to pick up.
+    // With no baseline yet (first sync), the current set is the baseline.
+    const lastSet = lastStatusSet ? new Set(lastStatusSet.split(',').filter(Boolean)) : new Set(curShared);
     const toAdd = want.filter(id => !curShared.includes(id));
-    const toRemove = curShared.filter(id => !wantSet.has(id));
+    const toRemove = curShared.filter(id => lastSet.has(id) && !wantSet.has(id));
+    const extAdded = curShared.filter(id => !lastSet.has(id) && !wantSet.has(id));
+    const newLastSet = [...new Set([...want, ...extAdded])].sort().join(',');
     // Duplicates of a shared status (two markers, same id) — keep one.
     const seen = new Set();
     const dupIds = [];
@@ -414,7 +422,8 @@ async function initObrSync(){
         return (ia === -1 ? order.length : ia) - (ib === -1 ? order.length : ib);
       });
     } catch (e){}
-    const allIds = [...want].concat(customOrder);
+    const layoutShared = [...new Set([...want, ...extAdded])].sort((a, b) => LS_STATUS_ORDER.indexOf(LS_STATUS_BY_ID[a]) - LS_STATUS_ORDER.indexOf(LS_STATUS_BY_ID[b]));
+    const allIds = layoutShared.concat(customOrder);
     let bounds, gridDpi;
     try {
       bounds = await OBR.scene.items.getItemBounds([token.id]);
@@ -434,7 +443,7 @@ async function initObrSync(){
       if (moved) toUpdate.push({ id: it.id, transform: p });
     }
     if (!toAdd.length && !toRemove.length && !dupIds.length && !toUpdate.length){
-      lastStatusSet = want.join(',');
+      lastStatusSet = newLastSet;
       return;
     }
     let ok = true;
@@ -491,29 +500,54 @@ async function initObrSync(){
         try { await OBR.scene.items.addItems(additions); } catch (e){ ok = false; console.log('[lancer-ot] не удалось добавить маркеры статусов: ' + (e && e.message ? e.message : e)); }
       }
     }
-    if (ok) lastStatusSet = want.join(',');
+    if (ok) lastStatusSet = newLastSet;
     if (toAdd.length || toRemove.length) console.log('[lancer-ot] статусы на токене: ' + (want.map(id => LS_STATUS_BY_ID[id]).join(', ') || 'нет'));
   }
-  // Token -> tracker: the DM's picker changed the token's markers —
-  // take the shared statuses into the sheet. The tracker's own extras
-  // (Danger Zone, Down and Out, Burn) are kept; the token's customs
-  // are ignored.
+  // Token -> tracker: the DM's picker changed the token's markers.
+  // v450: merge PER STATUS, not whole-set. The old whole-set take
+  // clobbered the sheet with a stale onChange snapshot: a status the
+  // player had just toggled (not synced to the token yet) was dropped
+  // because the token did not have it yet. Now a status the sheet
+  // changed since the token was last seen (a pending local change)
+  // keeps the sheet's state; every other status takes the token's.
+  // The tracker's own extras (Danger Zone, Down and Out, Burn) are
+  // kept; the token's customs are ignored.
   function applyTokenStatuses(items, token){
     if (!token) return;
     const ids = tokenStatusIds(items, token.id).filter(id => LS_STATUS_BY_ID[id]);
-    const sheetShared = (S.statuses || []).filter(n => LS_STATUS_BY_NAME[n]);
-    const sheetIds = sheetShared.map(n => LS_STATUS_BY_NAME[n]).sort().join(',');
     const tokenIds = ids.slice().sort().join(',');
-    if (sheetIds === tokenIds) return;
-    const extras = (S.statuses || []).filter(n => !LS_STATUS_BY_NAME[n]);
-    const sharedNames = LS_STATUS_ORDER.filter(n => ids.includes(LS_STATUS_BY_NAME[n]));
+    if (tokenIds === lastStatusSet) return; // no external change (echo or nothing)
+    const sheetStatuses = (S.statuses || []).slice();
+    const lastSet = lastStatusSet ? new Set(lastStatusSet.split(',').filter(Boolean)) : new Set();
+    const nextShared = [];
+    for (const name of LS_STATUS_ORDER){
+      const id = LS_STATUS_BY_NAME[name];
+      const sheetHas = sheetStatuses.includes(name);
+      const lastHas = lastSet.has(id);
+      const tokenHas = ids.includes(id);
+      // The sheet changed this status since the token was last seen —
+      // a pending local change: keep the sheet's state.
+      if (sheetHas !== lastHas){
+        if (sheetHas) nextShared.push(name);
+      } else if (tokenHas){
+        nextShared.push(name);
+      }
+    }
+    const extras = sheetStatuses.filter(n => !LS_STATUS_BY_NAME[n]);
+    const curShared = sheetStatuses.filter(n => LS_STATUS_BY_NAME[n]).sort().join(',');
+    if (nextShared.slice().sort().join(',') === curShared){
+      // The sheet's set is unchanged — but the token moved, so update
+      // the baseline to the token's current set.
+      lastStatusSet = tokenIds;
+      return;
+    }
     applyingToken = true;
     try {
-      S.statuses = extras.concat(sharedNames);
+      S.statuses = extras.concat(nextShared);
       save();
       try { renderLists(); } catch (e){}
       lastStatusSet = tokenIds;
-      console.log('[lancer-ot] принял с токена статусы: ' + (sharedNames.join(', ') || 'нет'));
+      console.log('[lancer-ot] принял с токена статусы: ' + (nextShared.join(', ') || 'нет'));
     } finally { applyingToken = false; }
   }
 
@@ -687,6 +721,9 @@ async function initObrSync(){
     let allItems;
     try { allItems = await OBR.scene.items.getItems(); } catch (e){ return; }
     const tokenIds = tokenStatusIds(allItems, token.id).filter(id => LS_STATUS_BY_ID[id]);
+    // v450: establish the baseline even when nothing is adopted, so the
+    // first onChange after open does not clobber a fresh local toggle.
+    lastStatusSet = tokenIds.slice().sort().join(',');
     const roomStatuses = roomData && Array.isArray(roomData.statuses) ? roomData.statuses : null;
     const sheetStatuses = (S.statuses || []).slice();
     const toSet = {};
