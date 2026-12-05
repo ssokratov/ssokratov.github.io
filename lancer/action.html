@@ -43,6 +43,7 @@
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
   .badges { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
   .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
+  .badge-ico { width:14px; height:14px; vertical-align:middle; margin-right:4px; }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
 </head>
@@ -123,9 +124,13 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v463: the popover has no own background anymore — the body background
-// is gone, so the roster shows Owlbear's native popover background,
-// like the other extensions. The cards keep their own panel background.
+// v464: the status badges show the same SVG glyph as the map marker
+// (the Lancer statuses extension's icon) and a tooltip with the Russian
+// description — so the marker on the map matches the roster entry, and
+// hovering explains what the status does. v463: the popover has no own
+// background anymore — the body background is gone, so the roster shows
+// Owlbear's native popover background, like the other extensions. The
+// cards keep their own panel background.
 // v462: fit the popover height to the content — no fixed/minimum height,
 // so the roster tab stays small and can stay open on the scene. Runs
 // after every render (and on resize / font load, which can shift the
@@ -158,15 +163,51 @@ const STATUS_COLORS = {
   'Impaired': '#f08c00', 'Jammed': '#c2255c', 'Lock On': '#0b7285',
   'Shredded': '#862e9c', 'Slowed': '#5c940d', 'Stunned': '#3b5bdb', 'Burn': '#d9480f'
 };
+// v464: the Russian names and descriptions for the status tooltips
+// (mirrors STATUS_INFO in index.html — the popover is a separate page,
+// so it carries its own copy). The icon ids are the Lancer statuses
+// extension's catalog (same map as obr-sync.js): the badge shows the
+// same SVG glyph as the map marker, so the marker matches the roster
+// entry at a glance. Danger Zone / Down and Out / Burn have no marker
+// in that extension, so they get a tooltip but no icon.
+const STATUS_RU = {
+  'Danger Zone': { ru: "Опасная зона", d: "Нагрев на половине Heat Cap и выше. Сам по себе эффекта нет, но активирует атаки, таланты и эффекты. Мех заметно светится и дымится." },
+  'Down and Out': { ru: "Выведен из строя", d: "Пилот без сознания и Stunned; любой новый урон убивает. При отдыхе приходит в себя с половиной HP." },
+  'Engaged': { ru: "В контакте", d: "Если персонаж подходит вплотную к врагу, оба в контакте, пока стоят рядом. Дальнобойные атаки в контакте — с +1 Difficulty. Если ты вступил в контакт с целью твоего размера или больше во время движения, движение сразу останавливается, неиспользованное движение теряется." },
+  'Exposed': { ru: "Уязвим", d: "Весь кинетический, взрывной и энергетический урон по цели удваивается до любых снижений (броня и т.п.). Снимается действием Stabilize." },
+  'Hidden': { ru: "Скрыт", d: "Нельзя нацеливать враждебные атаки и действия, не вызывает engagement, враги знают лишь примерное местоположение. Зонные атаки всё равно попадают. Теряется после атаки, принуждения к спасброску, реакции, Boost или потери укрытия; снимается вражеским Search." },
+  'Invisible': { ru: "Невидим", d: "Любая атака по цели (рукопашная, дальнобойная, тех, зонная) имеет 50% шанс промахнуться сразу, до броска атаки. Невидимый всегда может Hide, даже без укрытия." },
+  'Prone': { ru: "Лежит", d: "Атаки по лежащей цели — с +1 Accuracy. Лежащий также Slowed и движется как по трудной местности. Встать можно вместо стандартного движения (если не Immobilized); это не движение, поэтому не провоцирует Overwatch." },
+  'Shut Down': { ru: "Отключён", d: "Весь нагрев сброшен, Exposed снят, каскадные NHP стабилизированы, статусы от тех-действий (напр. Lock On) сняты. Иммунитет ко всем тех-действиям и атакам, включая союзные. Мех Stunned бессрочно — снять можно только Boot Up." },
+  'Immobilized': { ru: "Обездвижен", d: "Нельзя двигаться добровольно; вынужденные перемещения (отброс, перетаскивание) работают." },
+  'Impaired': { ru: "Ослаблен", d: "+1 Difficulty ко всем атакам, спасброскам и проверкам навыков." },
+  'Jammed': { ru: "Заглушен", d: "Нельзя пользоваться связью; нельзя атаковать (кроме Improvised Attack, Grapple и Ram); нельзя брать реакции и пользоваться тех-действиями (и союзные тех-действия на тебя не действуют)." },
+  'Lock On': { ru: "Захват цели", d: "Враг может потратить твой Lock On и получить +1 Accuracy на следующую атаку по тебе (снимается после разрешения атаки). Нужен некоторым талантам и системам." },
+  'Shredded': { ru: "Разорван", d: "Цель не получает пользы от брони и сопротивления." },
+  'Slowed': { ru: "Замедлен", d: "Единственное доступное движение — стандартное движение на своём ходу. Нельзя Boost и пользоваться особыми перемещениями от талантов, систем и оружия." },
+  'Stunned': { ru: "Оглушён", d: "Мех не может перегружаться, двигаться и совершать любые действия — включая свободные и реакции. Пилот может Mount, Dismount и Eject. У оглушённого меха Evasion максимум 5, он автоматически проваливает проверки и спасброски Hull и Agility." },
+  'Burn': { ru: "Горение", d: "Тип урона: игнорирует броню. В конце хода цель делает проверку Engineering (сложность 10): провал — получает урон Burn снова, успех — весь Burn снят. Урон от нескольких источников складывается." },
+};
+const LS_ICON_BASE = 'https://ruslan-sh.github.io/owlbear-lancer-statuses/icons/';
+const LS_STATUS_BY_NAME = { 'Lock On':'lock-on','Impaired':'impaired','Shredded':'shredded','Prone':'prone','Engaged':'engaged','Exposed':'exposed','Hidden':'hidden','Invisible':'invisible','Immobilized':'immobilized','Jammed':'jammed','Slowed':'slowed','Stunned':'stunned','Shut Down':'shut-down' };
 function statusBadges(d){
   const list = Array.isArray(d.statuses) ? d.statuses : [];
   if (!list.length) return '';
   return '<div class="badges">' + list.map(s => {
+    const info = STATUS_RU[s];
+    const tip = info ? esc(info.ru + ': ' + info.d) : '';
+    const title = tip ? ' title="' + tip + '"' : '';
+    // v464: the badge shows the same SVG glyph as the map marker
+    // (the Lancer statuses extension's icon), and the tooltip is the
+    // Russian description — so the marker on the map matches the
+    // roster entry, and hovering explains what the status does.
+    const id = LS_STATUS_BY_NAME[s];
+    const ico = id ? '<img class="badge-ico" src="' + LS_ICON_BASE + id + '.svg" alt="" onerror="this.remove()">' : '';
     // v451: Danger Zone is a tag at the bottom after all — but it
     // keeps shimmering (dzGlow) instead of a plain colored border.
-    if (s === 'Danger Zone') return '<span class="badge dz">' + esc(s) + '</span>';
+    if (s === 'Danger Zone') return '<span class="badge dz"' + title + '>' + ico + esc(s) + '</span>';
     const c = STATUS_COLORS[s] || '#ffb000';
-    return '<span class="badge" style="color:' + c + ';border-color:' + c + '">' + esc(s) + '</span>';
+    return '<span class="badge" style="color:' + c + ';border-color:' + c + '"' + title + '>' + ico + esc(s) + '</span>';
   }).join('') + '</div>';
 }
 function row(items){ return '<div class="row">' + items.filter(Boolean).join('<span class="dot">·</span>') + '</div>'; }
