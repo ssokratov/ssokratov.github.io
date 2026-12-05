@@ -41,6 +41,8 @@
 <div id="roster"></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v440: the roster is opt-in — entries with visible === false (the
+// tracker writes one when the toggle is off) are skipped.
 // v438: each card shows the player's token image on the left (fixed 72x72,
 // read from the current scene via the binding in room metadata). The stat
 // chips lost their frames — stats are plain text separated by centered
@@ -164,7 +166,9 @@ async function renderRoster(metadata){
   const players = Object.keys(metadata || {})
     .filter(k => k.startsWith(OBR_META_PREFIX))
     .map(k => metadata[k])
-    .filter(d => d && typeof d === 'object')
+    // v440: hidden stubs (visible === false) are skipped — the tracker
+    // writes one when the roster toggle is off.
+    .filter(d => d && typeof d === 'object' && d.visible !== false)
     .sort((a, b) => String(a.pilot || a.playerName || '').localeCompare(String(b.pilot || b.playerName || '')));
   if (!players.length){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';

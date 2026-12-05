@@ -708,8 +708,12 @@
   .global-action-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
   /* v431: Owlbear block on the Rules tab — sync status + a button back to
      Owlbear; shown only when embedded in Owlbear (obr-sync.js unhides it).
-     Replaces the floating badge (v427), which got in the way on phones. */
-  .obr-block { margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); display:flex; align-items:center; justify-content:space-between; gap:10px; }
+     Replaces the floating badge (v427), which got in the way on phones.
+     v440: also holds the roster opt-in toggle. */
+  .obr-block { margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); display:flex; flex-direction:column; align-items:stretch; gap:8px; }
+  .obr-top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .obr-roster-toggle { display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; }
+  .obr-roster-toggle input { width:18px; height:18px; accent-color:var(--hud-amber); }
   .obr-status { font-size:13px; font-weight:700; color:var(--dim); }
   .obr-status .ok { color:var(--good); }
   .obr-status .bad { color:var(--bad); }
@@ -1181,8 +1185,11 @@
     <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="importJSON(event)">
     <input type="file" id="compconImportFile" accept="application/json,.json" style="display:none" onchange="importCompconJSON(event)">
     <div class="obr-block" id="obrBlock" style="display:none">
-      <div class="obr-status" id="obrStatusLine"><span class="bad">●</span> Owlbear: нет связи</div>
-      <button class="btn" type="button" onclick="obrCloseTracker()">← Вернуться в Owlbear</button>
+      <div class="obr-top">
+        <div class="obr-status" id="obrStatusLine"><span class="bad">●</span> Owlbear: нет связи</div>
+        <button class="btn" type="button" onclick="obrCloseTracker()">← Вернуться в Owlbear</button>
+      </div>
+      <label class="obr-roster-toggle"><input type="checkbox" id="obrRosterToggle"> Показывать меня в ростере</label>
     </div>
   </div>
   </section>
@@ -1321,7 +1328,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v439</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v440</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>

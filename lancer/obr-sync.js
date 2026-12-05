@@ -34,12 +34,24 @@
 //   the other device's newer numbers (v435).
 //   updatedAt is a Lamport-style stamp (max(wall clock, last seen + 1))
 //   so device clock skew cannot shadow a genuinely newer write.
+//   v440: the roster is OPT-IN — the tracker publishes my sheet only
+//   while the "Показывать меня в ростере" toggle is on (Rules tab, OBR
+//   block; state in localStorage, default OFF). Turning it off writes a
+//   hidden stub { visible: false } under my key; the roster skips it.
+//   First open after the update migrates the toggle: a room key holding
+//   a real character keeps me visible, a default blank sheet (the DM's
+//   phantom "Алёша Попович") is hidden. A blank payload never overwrites
+//   a real sheet (applyRemote guard).
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 
 const OBR_META_PREFIX = 'lancer-tracker/p/';
 // localStorage key for the last-local-mutation timestamp (written by the
 // tracker's save() in index.html, read here to decide the open-time pull).
 const LS_UPDATED_AT = 'lancer-tracker/updatedAt';
+// v440: roster opt-in state (localStorage, per device) + the default
+// blank sheet's pilot name (a blank payload must never overwrite a real one).
+const LS_ROSTER_OPTIN = 'lancer-tracker/rosterOptIn';
+const BLANK_PILOT = 'Алёша Попович';
 // The modal id must match action.html (MODAL_ID) — the close button on the
 // Rules tab calls OBR.modal.close with it.
 const OBR_MODAL_ID = 'lancer-tracker/modal';
@@ -82,6 +94,39 @@ async function initObrSync(){
   let applyingRemote = false;
   let pushTimer = null;
 
+  // v440: roster opt-in. The tracker publishes my sheet only while the
+  // toggle is on — opening the tracker must not create a phantom pilot
+  // for the DM. State lives in localStorage (per device), default OFF.
+  let rosterOptIn = false;
+  function isBlankSheet(){
+    const pilot = (S.pilot && S.pilot.name) || '';
+    const mech = (S.mech && S.mech.name) || '';
+    return pilot === BLANK_PILOT && !mech;
+  }
+  function isRealRosterEntry(data){
+    if (!data || typeof data !== 'object' || data.visible === false) return false;
+    if (typeof data.pilot !== 'string' || !data.pilot) return false;
+    return data.pilot !== BLANK_PILOT || (typeof data.mech === 'string' && !!data.mech);
+  }
+  function applyRosterToggle(){
+    try {
+      const box = document.getElementById('obrRosterToggle');
+      if (box) box.checked = rosterOptIn;
+    } catch (e){}
+  }
+  async function setRosterOptIn(on){
+    rosterOptIn = !!on;
+    try { localStorage.setItem(LS_ROSTER_OPTIN, rosterOptIn ? '1' : '0'); } catch (e){}
+    applyRosterToggle();
+    if (rosterOptIn){
+      pushNow();
+    } else {
+      // Hide: write a hidden stub — the roster skips visible === false.
+      clearTimeout(pushTimer);
+      try { await OBR.room.setMetadata({ [myKey]: { visible: false } }); } catch (e){}
+    }
+  }
+
   // Lamport-style stamp: never below the newest timestamp seen, so a
   // device whose clock runs behind cannot shadow a genuinely newer write.
   function stamp(){
@@ -103,15 +148,16 @@ async function initObrSync(){
       evasion: get('mech.evasion'), edefense: get('mech.edef'), armor: get('mech.armor'),
       statuses: [...(S.statuses || [])],
       pilot: (S.pilot && S.pilot.name) || '', callsign: (S.pilot && S.pilot.callsign) || '', mech: (S.mech && S.mech.name) || '',
-      playerName: myName, updatedAt: stamp(), updatedBy: me, writer: myWriter
+      playerName: myName, updatedAt: stamp(), updatedBy: me, writer: myWriter, visible: true
     };
   }
   function pushSoon(){
-    if (applyingRemote) return;
+    if (applyingRemote || !rosterOptIn) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 300);
   }
   async function pushNow(){
+    if (!rosterOptIn) return;
     try {
       const data = payload();
       await OBR.room.setMetadata({ [myKey]: data });
@@ -124,7 +170,9 @@ async function initObrSync(){
   // display-only in the payload (the roster reads them); the build that
   // computes them lives in this sheet and is never overwritten.
   function applyRemote(data){
-    if (!data || data.writer === myWriter) return false;
+    if (!data || data.writer === myWriter || data.visible === false) return false;
+    // v440: a default blank sheet must never overwrite a real sheet.
+    if (data.pilot === BLANK_PILOT && !data.mech && !isBlankSheet()) return false;
     if (typeof data.updatedAt === 'number' && data.updatedAt <= lastAppliedAt) return false;
     lastAppliedAt = data.updatedAt || Date.now();
     lastSeenAt = Math.max(lastSeenAt, data.updatedAt || 0);
@@ -151,18 +199,45 @@ async function initObrSync(){
   const origSave = window.save;
   window.save = function(){ origSave(); pushSoon(); };
 
+  // v440: the roster opt-in toggle in the OBR block (Rules tab).
+  try {
+    const box = document.getElementById('obrRosterToggle');
+    if (box) box.addEventListener('change', () => { setRosterOptIn(box.checked).catch(() => {}); });
+  } catch (e){}
+
   OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey]); });
   // The Rules tab close button ("← Вернуться в Owlbear") — fullscreen
   // modals have no native close affordance, so the tracker closes itself.
   window.obrCloseTracker = function(){ OBR.modal.close(OBR_MODAL_ID).catch(() => {}); };
+  // v440: first open after the update — migrate the toggle. A room key
+  // holding a real character keeps me visible (toggle ON); a default
+  // blank sheet (the DM's phantom) is hidden, and a missing key stays
+  // hidden until I opt in. A hidden blank is never pulled from.
+  let myRoomData = null;
+  try {
+    const roomMeta = await OBR.room.getMetadata();
+    myRoomData = roomMeta && roomMeta[myKey];
+  } catch (e){}
+  let storedOptIn = null;
+  try { storedOptIn = localStorage.getItem(LS_ROSTER_OPTIN); } catch (e){}
+  if (storedOptIn === null){
+    rosterOptIn = isRealRosterEntry(myRoomData);
+    try { localStorage.setItem(LS_ROSTER_OPTIN, rosterOptIn ? '1' : '0'); } catch (e){}
+    if (!rosterOptIn && myRoomData && typeof myRoomData === 'object' && myRoomData.visible !== false){
+      try { await OBR.room.setMetadata({ [myKey]: { visible: false } }); } catch (e){}
+      myRoomData = null;
+    }
+  } else {
+    rosterOptIn = storedOptIn === '1';
+  }
+  applyRosterToggle();
   setObrStatus(true, myName);
   // On open, pull the room state if it is newer than this sheet (another
   // device of mine may hold the freshest numbers); otherwise push local.
   // A plain push-on-open used to clobber the other device's newer numbers.
   let pulled = false;
   try {
-    const roomMeta = await OBR.room.getMetadata();
-    const roomData = roomMeta && roomMeta[myKey];
+    const roomData = myRoomData;
     const localTs = +(localStorage.getItem(LS_UPDATED_AT) || 0);
     if (roomData && typeof roomData.updatedAt === 'number' && roomData.updatedAt > localTs) {
       pulled = applyRemote(roomData);
