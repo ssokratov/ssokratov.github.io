@@ -24,13 +24,22 @@
   .row { display:flex; flex-wrap:wrap; align-items:baseline; margin-bottom:2px; }
   .row:last-child { margin-bottom:0; }
   .stat { white-space:nowrap; }
-  .stat b { color:#ffb000; font-size:15px; }
+  .stat b { color:#e8ecf1; font-size:13px; }
   .stat span { color:#9aa7b5; font-size:11px; margin-right:4px; }
   .stat .max { margin-right:0; }
-  .stat .ev { color:#51cf66; }
-  .stat .edef { color:#4dabf7; }
-  .stat .armor { color:#9aa7b5; }
   .dot { color:#9aa7b5; margin:0 6px; }
+  /* v457: the stats are a table — HP | Heat on the first row (header,
+  then current/max), Structure | Stress on the second (header, then
+  icons, one per current point, no maximum). The digits are smaller so
+  the lines stay narrow, and only HP (red) and Heat (orange) keep a
+  color on the current value. */
+  .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; margin-bottom:2px; }
+  .sg-label { color:#9aa7b5; font-size:11px; }
+  .sg-value { font-size:13px; font-weight:700; }
+  .sg-value.hp { color:#ff6b6b; }
+  .sg-value.heat { color:#f08c00; }
+  .sg-max { color:#9aa7b5; font-weight:400; }
+  .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
   .badges { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
@@ -44,6 +53,10 @@
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v457: the roster stats are a table — HP | Heat (header, then
+// current/max), Structure | Stress (header, then icons, one per current
+// point, no maximum). The digits are smaller so the lines stay narrow,
+// and only HP (red) and Heat (orange) keep a color on the current value.
 // v456: only the GM binds/unbinds tokens and removes players from the
 // roster — the role comes from OBR.player.getRole(); players see the
 // avatar and the stats but no bind placeholder, no unbind X and no
@@ -58,8 +71,10 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // v451: the roster is narrow now (popover 400x720) — the name is the
 // callsign only (pilot and mech names dropped), Pilot HP is gone, and
 // Danger Zone is a shimmering tag at the bottom (dzGlow) with the
-// status badges. Rows: HP | Overshield | Structure, then Heat |
-// Reactor Stress, then Evasion | E-Def | Armor.
+// status badges. v457: the stats are a table — HP | Heat (header, then
+// current/max), Structure | Stress (header, then icons, one per current
+// point, no maximum), then a compact Overshield / Evasion / E-Def /
+// Armor row.
 // v441: one roster card per CHARACTER — the room key and the token
 // binding are per character (pilot + callsign + mech), so the same player
 // can play two characters at once and each gets its own card.
@@ -117,11 +132,6 @@ function fitHeight(){
 }
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
-function pairStat(label, cur, max){
-  const c = (typeof cur === 'number') ? String(cur) : '—';
-  const m = (typeof max === 'number') ? '<span class="max">/' + max + '</span>' : '';
-  return '<span class="stat"><span>' + label + '</span><b>' + c + '</b>' + m + '</span>';
-}
 function numStat(label, value, cls){
   const v = (typeof value === 'number') ? String(value) : '—';
   return '<span class="stat"><span>' + label + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>';
@@ -259,11 +269,23 @@ async function renderRoster(metadata){
     // v456: the GM's delete button sits under the avatar — it hides the
     // card (an absent player) by writing a hidden stub to the room key.
     const delBtn = isGM ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
+    // v457: the stats are a table — HP | Heat on the first row (header,
+    // then current/max), Structure | Stress on the second (header, then
+    // icons, one per current point, no maximum). The digits are smaller
+    // so the lines stay narrow, and only HP (red) and Heat (orange)
+    // keep a color on the current value.
+    const icons = (ico, n) => (typeof n === 'number' && n > 0) ? ico.repeat(Math.min(n, 20)) : '';
+    const curMax = (cur, max) => (typeof cur === 'number' ? String(cur) : '—') + '<span class="sg-max">' + (typeof max === 'number' ? '/' + max : '') + '</span>';
+    const grid = '<div class="stat-grid">'
+      + '<div><div class="sg-label">HP</div><div class="sg-value hp">' + curMax(d.hp, d.maxHp) + '</div></div>'
+      + '<div><div class="sg-label">Heat</div><div class="sg-value heat">' + curMax(d.heat, d.heatMax) + '</div></div>'
+      + '<div><div class="sg-label">Structure</div><div class="sg-icons">' + icons('🛡️', d.structure) + '</div></div>'
+      + '<div><div class="sg-label">Reactor Stress</div><div class="sg-icons">' + icons('☢️', d.stress) + '</div></div>'
+      + '</div>';
     return '<div class="player"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
-      + row([pairStat('HP', d.hp, d.maxHp), (typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', pairStat('Structure', d.structure, d.maxStructure)])
-      + row([pairStat('Heat', d.heat, d.heatMax), pairStat('Reactor Stress', d.stress, d.maxStress)])
-      + row([numStat('Evasion', d.evasion, 'ev'), numStat('E-Def', d.edefense, 'edef'), numStat('Armor', d.armor, 'armor')])
+      + grid
+      + row([(typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', numStat('Evasion', d.evasion), numStat('E-Def', d.edefense), numStat('Armor', d.armor)])
       + '</div></div>'
       + statusBadges(d)
       + '</div>';
