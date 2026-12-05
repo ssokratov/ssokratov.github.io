@@ -293,6 +293,230 @@ async function initObrSync(){
   let tokenTimer = null;
   let sceneTimer = null;
 
+  // v449: Lancer statuses — two-way sync with the DM's "Lancer
+  // statuses" extension (github.com/ruslan-sh/owlbear-lancer-statuses),
+  // matching the standard statuses by NAME. That extension does NOT
+  // store statuses on the token: each status is a separate IMAGE marker
+  // item on the scene (layer ATTACHMENT, attachedTo the token), with
+  // the identity in its metadata. Only the 13 statuses shared with the
+  // tracker sync; the tracker's Danger Zone / Down and Out / Burn stay
+  // local-only (no marker for them), and the DM's custom statuses
+  // (+CORE, Cursed) are never created, deleted or repositioned here.
+  const LS_EXT_ID = 'com.ruslan-sh.lancer-statuses';
+  const LS_MARKER_NS = LS_EXT_ID + '/marker';
+  const LS_CUSTOM_NS = LS_EXT_ID + '/custom-statuses';
+  const LS_ICON_BASE = 'https://ruslan-sh.github.io/owlbear-lancer-statuses/icons/';
+  // The extension's catalog order (its layout sorts by this).
+  const LS_STATUS_ORDER = ['Lock On','Impaired','Shredded','Prone','Engaged','Exposed','Hidden','Invisible','Immobilized','Jammed','Slowed','Stunned','Shut Down'];
+  const LS_STATUS_BY_NAME = { 'Lock On':'lock-on','Impaired':'impaired','Shredded':'shredded','Prone':'prone','Engaged':'engaged','Exposed':'exposed','Hidden':'hidden','Invisible':'invisible','Immobilized':'immobilized','Jammed':'jammed','Slowed':'slowed','Stunned':'stunned','Shut Down':'shut-down' };
+  const LS_STATUS_BY_ID = {};
+  for (const _lsn of Object.keys(LS_STATUS_BY_NAME)) LS_STATUS_BY_ID[LS_STATUS_BY_NAME[_lsn]] = _lsn;
+  const LS_CUSTOM_ID_RE = /^custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let lastStatusSet = ''; // sorted shared ids as of the last token sync
+  let statusTimer = null;
+  let lsBuildImage = null; // lazily imported (a missing export must not break the whole sync module)
+
+  // The marker identity the extension reads (its readMarkerIdentity):
+  // metadata[MARKER_NS] = {statusId, tokenId}, statusId a builtin id
+  // or custom:<uuid>. Returns the token's marker status ids.
+  function tokenStatusIds(items, tokenId){
+    const out = [];
+    if (!items || !tokenId) return out;
+    for (const it of items){
+      if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || it.attachedTo !== tokenId) continue;
+      const m = it.metadata && it.metadata[LS_MARKER_NS];
+      if (!m || typeof m !== 'object' || typeof m.statusId !== 'string' || typeof m.tokenId !== 'string' || !m.tokenId) continue;
+      if (!(LS_STATUS_BY_ID[m.statusId] || LS_CUSTOM_ID_RE.test(m.statusId))) continue;
+      if (!out.includes(m.statusId)) out.push(m.statusId);
+    }
+    return out;
+  }
+  // The shared statuses this sheet wants on the token, as ids, in
+  // catalog order.
+  function sharedStatusIdsFromSheet(){
+    const names = (typeof S !== 'undefined' && S.statuses) || [];
+    const ids = [];
+    for (const n of names){ const id = LS_STATUS_BY_NAME[n]; if (id && !ids.includes(id)) ids.push(id); }
+    return ids.sort((a, b) => LS_STATUS_ORDER.indexOf(LS_STATUS_BY_ID[a]) - LS_STATUS_ORDER.indexOf(LS_STATUS_BY_ID[b]));
+  }
+  // The glyph URL for a status: prefer the URL an existing marker for
+  // the same status already uses (the DM's install, revision included),
+  // else the extension's default GitHub Pages host (verified 200).
+  function markerGlyphUrl(statusId, items){
+    if (items){
+      for (const it of items){
+        const m = it && it.metadata && it.metadata[LS_MARKER_NS];
+        if (m && m.statusId === statusId && it.image && typeof it.image.url === 'string' && it.image.url) return it.image.url;
+      }
+    }
+    return LS_ICON_BASE + statusId + '.svg';
+  }
+  // The extension's layout (markers.ts / marker-planning.ts): markers
+  // in catalog order on clock slots from 12:00, alternating 12:30 /
+  // 11:30 outward (24 deg steps), inside the token bounds.
+  function planStatusMarkerTransforms(statusIds, bounds, gridDpi){
+    const markerSize = Math.max(12, Math.min(bounds.width, bounds.height) * 0.3) * 0.6;
+    const radiusX = Math.max(0, (bounds.width - markerSize) / 2);
+    const radiusY = Math.max(0, (bounds.height - markerSize) / 2);
+    const step = (24 * Math.PI) / 180;
+    const out = [];
+    for (let i = 0; i < statusIds.length; i++){
+      const ring = Math.ceil(i / 2);
+      const slot = i === 0 ? 0 : (i % 2 === 1 ? ring : -ring);
+      const angle = -Math.PI / 2 + slot * step;
+      out.push({
+        statusId: statusIds[i],
+        position: { x: bounds.center.x + radiusX * Math.cos(angle), y: bounds.center.y + radiusY * Math.sin(angle) },
+        scale: { x: markerSize / 64, y: markerSize / 64 },
+        grid: { dpi: gridDpi, offset: { x: 32, y: 32 } },
+      });
+    }
+    return out;
+  }
+  function syncStatusMarkersSoon(){
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { syncStatusMarkersNow().catch(() => {}); }, 300);
+  }
+  // Tracker -> token: make the token's markers match the sheet's shared
+  // statuses (add / delete / relayout). Customs are only counted for
+  // the slots — never moved or deleted. No-op when nothing differs.
+  async function syncStatusMarkersNow(){
+    if (!currentBinding || !currentBinding.tokenId) return;
+    const want = sharedStatusIdsFromSheet();
+    let items;
+    try { items = await OBR.scene.items.getItems(); } catch (e){ return; }
+    const token = resolveToken(items);
+    if (!token) return;
+    const current = tokenStatusIds(items, token.id);
+    const wantSet = new Set(want);
+    const curShared = current.filter(id => LS_STATUS_BY_ID[id]);
+    const curCustom = current.filter(id => !LS_STATUS_BY_ID[id]);
+    const toAdd = want.filter(id => !curShared.includes(id));
+    const toRemove = curShared.filter(id => !wantSet.has(id));
+    // Duplicates of a shared status (two markers, same id) — keep one.
+    const seen = new Set();
+    const dupIds = [];
+    for (const it of items){
+      if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || it.attachedTo !== token.id) continue;
+      const m = it.metadata && it.metadata[LS_MARKER_NS];
+      if (!m || typeof m.statusId !== 'string' || !LS_STATUS_BY_ID[m.statusId]) continue;
+      if (seen.has(m.statusId)) dupIds.push(it.id); else seen.add(m.statusId);
+    }
+    // The full ordered list for the layout: shared (catalog order) +
+    // customs (scene-metadata order, else id order).
+    let customOrder = curCustom.slice().sort();
+    try {
+      const sceneMeta = await OBR.scene.getMetadata();
+      const defs = sceneMeta && Array.isArray(sceneMeta[LS_CUSTOM_NS]) ? sceneMeta[LS_CUSTOM_NS] : [];
+      const order = defs.map(d => d && d.id).filter(id => typeof id === 'string');
+      customOrder = curCustom.slice().sort((a, b) => {
+        const ia = order.indexOf(a), ib = order.indexOf(b);
+        return (ia === -1 ? order.length : ia) - (ib === -1 ? order.length : ib);
+      });
+    } catch (e){}
+    const allIds = [...want].concat(customOrder);
+    let bounds, gridDpi;
+    try {
+      bounds = await OBR.scene.items.getItemBounds([token.id]);
+      gridDpi = await OBR.scene.grid.getDpi();
+    } catch (e){ return; }
+    const planned = planStatusMarkerTransforms(allIds, bounds, gridDpi);
+    const plannedById = new Map(planned.map(p => [p.statusId, p]));
+    const toUpdate = [];
+    for (const it of items){
+      if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || it.attachedTo !== token.id) continue;
+      const m = it.metadata && it.metadata[LS_MARKER_NS];
+      if (!m || typeof m.statusId !== 'string' || !LS_STATUS_BY_ID[m.statusId]) continue;
+      if (toRemove.includes(m.statusId) || dupIds.includes(it.id)) continue;
+      const p = plannedById.get(m.statusId);
+      if (!p) continue;
+      const moved = !it.position || it.position.x !== p.position.x || it.position.y !== p.position.y || !it.scale || it.scale.x !== p.scale.x || it.scale.y !== p.scale.y || !it.grid || it.grid.dpi !== p.grid.dpi;
+      if (moved) toUpdate.push({ id: it.id, transform: p });
+    }
+    if (!toAdd.length && !toRemove.length && !dupIds.length && !toUpdate.length){
+      lastStatusSet = want.join(',');
+      return;
+    }
+    let ok = true;
+    const delIds = [...new Set([...toRemove.map(id => {
+      const it = items.find(x => x && x.type === 'IMAGE' && x.layer === 'ATTACHMENT' && x.attachedTo === token.id && x.metadata && x.metadata[LS_MARKER_NS] && x.metadata[LS_MARKER_NS].statusId === id);
+      return it && it.id;
+    }).filter(Boolean), ...dupIds])];
+    if (delIds.length){
+      try { await OBR.scene.items.deleteItems(delIds); } catch (e){ ok = false; console.log('[lancer-ot] не удалось убрать маркеры статусов: ' + (e && e.message ? e.message : e)); }
+    }
+    if (toUpdate.length){
+      try {
+        const updById = new Map(toUpdate.map(u => [u.id, u.transform]));
+        await OBR.scene.items.updateItems(toUpdate.map(u => u.id), (drafts) => {
+          for (const d of drafts){
+            const t = updById.get(d.id);
+            if (!t) continue;
+            d.position = t.position;
+            d.scale = t.scale;
+            d.grid = t.grid;
+          }
+        });
+      } catch (e){ ok = false; }
+    }
+    if (toAdd.length){
+      if (!lsBuildImage){
+        try {
+          const sdk = await import('https://esm.sh/@owlbear-rodeo/sdk');
+          lsBuildImage = sdk && sdk.buildImage;
+        } catch (e){}
+      }
+      if (!lsBuildImage){ console.log('[lancer-ot] не удалось создать маркеры статусов: buildImage недоступен'); return; }
+      const additions = [];
+      for (const id of toAdd){
+        const p = plannedById.get(id);
+        if (!p) continue;
+        try {
+          additions.push(lsBuildImage({ url: markerGlyphUrl(id, items), width: 64, height: 64, mime: 'image/svg+xml' }, p.grid)
+            .id(LS_EXT_ID + ':' + encodeURIComponent(token.id) + ':' + id)
+            .name(LS_STATUS_BY_ID[id])
+            .layer('ATTACHMENT')
+            .attachedTo(token.id)
+            .disableAttachmentBehavior(['ROTATION'])
+            .disableHit(true)
+            .locked(true)
+            .visible(token.visible)
+            .position(p.position)
+            .scale(p.scale)
+            .metadata({ [LS_MARKER_NS]: { statusId: id, tokenId: token.id } })
+            .build());
+        } catch (e){ ok = false; }
+      }
+      if (additions.length){
+        try { await OBR.scene.items.addItems(additions); } catch (e){ ok = false; console.log('[lancer-ot] не удалось добавить маркеры статусов: ' + (e && e.message ? e.message : e)); }
+      }
+    }
+    if (ok) lastStatusSet = want.join(',');
+    if (toAdd.length || toRemove.length) console.log('[lancer-ot] статусы на токене: ' + (want.map(id => LS_STATUS_BY_ID[id]).join(', ') || 'нет'));
+  }
+  // Token -> tracker: the DM's picker changed the token's markers —
+  // take the shared statuses into the sheet. The tracker's own extras
+  // (Danger Zone, Down and Out, Burn) are kept; the token's customs
+  // are ignored.
+  function applyTokenStatuses(items, token){
+    if (!token) return;
+    const ids = tokenStatusIds(items, token.id).filter(id => LS_STATUS_BY_ID[id]);
+    const sheetShared = (S.statuses || []).filter(n => LS_STATUS_BY_NAME[n]);
+    const sheetIds = sheetShared.map(n => LS_STATUS_BY_NAME[n]).sort().join(',');
+    const tokenIds = ids.slice().sort().join(',');
+    if (sheetIds === tokenIds) return;
+    const extras = (S.statuses || []).filter(n => !LS_STATUS_BY_NAME[n]);
+    const sharedNames = LS_STATUS_ORDER.filter(n => ids.includes(LS_STATUS_BY_NAME[n]));
+    applyingToken = true;
+    try {
+      S.statuses = extras.concat(sharedNames);
+      save();
+      try { renderLists(); } catch (e){}
+      lastStatusSet = tokenIds;
+      console.log('[lancer-ot] принял с токена статусы: ' + (sharedNames.join(', ') || 'нет'));
+    } finally { applyingToken = false; }
+  }
+
   function myBindKey(){
     return BIND_PREFIX + me + '/' + myCharSuffix();
   }
@@ -450,7 +674,45 @@ async function initObrSync(){
       const values = otValuesFrom(token);
       if (lastTokenValues === null) lastTokenValues = values;
       applyTokenValues(values);
+      applyTokenStatuses(items, token);
     }, 300);
+  }
+  // v449: adopt the token's statuses into the sheet — same arbitration
+  // as the numbers, per shared status (room == token -> adopt the
+  // token; room == sheet -> leave the sheet, the sync below pushes it
+  // to the token; else -> adopt the token). The tracker's extras are
+  // kept, the token's customs are ignored.
+  async function adoptTokenStatuses(token, roomData){
+    if (!token) return;
+    let allItems;
+    try { allItems = await OBR.scene.items.getItems(); } catch (e){ return; }
+    const tokenIds = tokenStatusIds(allItems, token.id).filter(id => LS_STATUS_BY_ID[id]);
+    const roomStatuses = roomData && Array.isArray(roomData.statuses) ? roomData.statuses : null;
+    const sheetStatuses = (S.statuses || []).slice();
+    const toSet = {};
+    let any = false;
+    for (const name of LS_STATUS_ORDER){
+      const id = LS_STATUS_BY_NAME[name];
+      const tokenHas = tokenIds.includes(id);
+      const sheetHas = sheetStatuses.includes(name);
+      if (tokenHas === sheetHas) continue;
+      const roomHas = roomStatuses ? roomStatuses.includes(name) : undefined;
+      if (roomHas !== undefined && roomHas === sheetHas) continue;
+      toSet[name] = tokenHas;
+      any = true;
+    }
+    if (!any) return;
+    const extras = sheetStatuses.filter(n => !LS_STATUS_BY_NAME[n]);
+    const sharedNames = LS_STATUS_ORDER.filter(n => (n in toSet) ? toSet[n] : sheetStatuses.includes(n));
+    const adopted = LS_STATUS_ORDER.filter(n => (n in toSet));
+    applyingToken = true;
+    try {
+      S.statuses = extras.concat(sharedNames);
+      save();
+      try { renderLists(); } catch (e){}
+      const otName = (currentBinding && currentBinding.tokenName) || '—';
+      setObrTokenStatus('Токен: ' + otName + ' — принял с токена статусы: ' + adopted.join(', '));
+    } finally { applyingToken = false; }
   }
   // v447: on open the tracker was asleep — the room/token were live.
   // A sleeping tracker must TAKE the numbers from the roster (room) or
@@ -476,10 +738,16 @@ async function initObrSync(){
       if (!token){ setObrTokenStatus('Токен: ' + ((currentBinding && currentBinding.tokenName) || '—') + ' — не найден на сцене'); return; }
     }
     const vals = otValuesFrom(token);
-    if (!Object.keys(vals).length){ await pushTokenNow(); return; } // no trackers — the push reports the state
     let meta;
     try { meta = await OBR.room.getMetadata(); } catch (e){ meta = null; }
     const roomData = meta && meta[myKey()];
+    if (!Object.keys(vals).length){
+      // No trackers — the push reports the state; statuses still adopt.
+      await adoptTokenStatuses(token, roomData);
+      await pushTokenNow();
+      await syncStatusMarkersNow();
+      return;
+    }
     const sheet = sheetTokenValues();
     const toAdopt = {};
     let anyAdopt = false;
@@ -507,9 +775,11 @@ async function initObrSync(){
         setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(toAdopt).map(k => otLabel[k] + ' ' + toAdopt[k]).join(', '));
       } finally { applyingToken = false; }
     }
+    await adoptTokenStatuses(token, roomData);
     // Push the sheet for the values the token is stale on (room == sheet),
     // and confirm the adopted ones (a no-op for those).
     await pushTokenNow();
+    await syncStatusMarkersNow();
   }
   // The binding changed (bound, unbound, or healed by the roster): start
   // or stop the token sync. On bind the tracker is the source of truth.
@@ -561,7 +831,18 @@ async function initObrSync(){
   // Hook every local mutation through save() — HP taps, status toggles,
   // rest/repair, everything that calls save() pushes to the room.
   const origSave = window.save;
-  window.save = function(){ origSave(); pushSoon(); pushTokenSoon(); };
+  window.save = function(){
+    origSave();
+    pushSoon();
+    pushTokenSoon();
+    // v449: statuses — only schedule the token sync when the shared
+    // set the sheet wants changed (the diff inside the sync is the
+    // second line of defence; this check avoids an OBR read per save).
+    try {
+      const want = sharedStatusIdsFromSheet().join(',');
+      if (want !== lastStatusSet) syncStatusMarkersSoon();
+    } catch (e){}
+  };
 
   // v440: the roster opt-in toggle in the OBR block (Rules tab).
   try {

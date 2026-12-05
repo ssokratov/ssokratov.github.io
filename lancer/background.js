@@ -15,15 +15,37 @@
 // direction (sheet -> token) and the room -> sheet pull. This page never
 // writes the token and never creates or revives a payload: a binding
 // without a visible payload is skipped, and only the four combat numbers
-// (HP, Heat, Pilot HP, Overshield) are merged, clamped to the payload's
-// own maxima. Every client in the room runs its own copy; each pass
-// compares before writing, so the first write makes the others no-ops.
+// (HP, Heat, Pilot HP, Overshield) and the 13 shared statuses are
+// merged, clamped to the payload's own maxima. Every client in the room
+// runs its own copy; each pass compares before writing, so the first
+// write makes the others no-ops.
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 
 const OT_KEY = 'com.owl-trackers/trackers';
 const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'pilot hp': 'pilotHp', 'overshield': 'overshield' };
 const PAYLOAD_PREFIX = 'lancer-tracker/p/';
 const BIND_PREFIX = 'lancer-tracker/bind/';
+// v449: Lancer statuses — the same marker read as obr-sync.js. A status
+// is a marker item (layer ATTACHMENT, attachedTo the token), not token
+// metadata; only the 13 shared statuses bridge, by name.
+const LS_MARKER_NS = 'com.ruslan-sh.lancer-statuses/marker';
+const LS_STATUS_ORDER = ['Lock On','Impaired','Shredded','Prone','Engaged','Exposed','Hidden','Invisible','Immobilized','Jammed','Slowed','Stunned','Shut Down'];
+const LS_STATUS_BY_NAME = { 'Lock On':'lock-on','Impaired':'impaired','Shredded':'shredded','Prone':'prone','Engaged':'engaged','Exposed':'exposed','Hidden':'hidden','Invisible':'invisible','Immobilized':'immobilized','Jammed':'jammed','Slowed':'slowed','Stunned':'stunned','Shut Down':'shut-down' };
+const LS_STATUS_BY_ID = {};
+for (const _lsn of Object.keys(LS_STATUS_BY_NAME)) LS_STATUS_BY_ID[LS_STATUS_BY_NAME[_lsn]] = _lsn;
+const LS_CUSTOM_ID_RE = /^custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function lsStatusIdsFrom(items, tokenId){
+  const out = [];
+  if (!items || !tokenId) return out;
+  for (const it of items){
+    if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || it.attachedTo !== tokenId) continue;
+    const m = it.metadata && it.metadata[LS_MARKER_NS];
+    if (!m || typeof m !== 'object' || typeof m.statusId !== 'string' || typeof m.tokenId !== 'string' || !m.tokenId) continue;
+    if (!(LS_STATUS_BY_ID[m.statusId] || LS_CUSTOM_ID_RE.test(m.statusId))) continue;
+    if (!out.includes(m.statusId)) out.push(m.statusId);
+  }
+  return out;
+}
 
 let lastSeenAt = 0;
 let syncTimer = null;
@@ -72,6 +94,7 @@ async function bridgeOnce(){
     if (key.startsWith(PAYLOAD_PREFIX) && d && typeof d.updatedAt === 'number') lastSeenAt = Math.max(lastSeenAt, d.updatedAt);
   }
   const updates = {};
+  const statusLogs = {};
   for (const key of Object.keys(meta)){
     if (!key.startsWith(BIND_PREFIX)) continue;
     const b = meta[key];
@@ -88,7 +111,6 @@ async function bridgeOnce(){
     }
     if (!token) continue;
     const vals = otValuesFrom(token);
-    if (!Object.keys(vals).length) continue;
     // Clamp to the payload's own maxima (the sheet owns them).
     const next = {};
     let any = false;
@@ -108,6 +130,18 @@ async function bridgeOnce(){
       next.overshield = Math.max(0, vals.overshield);
       any = true;
     }
+    // v449: statuses — the token's marker statuses (shared only) into
+    // the payload's statuses array; the payload's extras (Danger Zone,
+    // Down and Out, Burn) are kept, the token's customs are ignored.
+    const tokenShared = lsStatusIdsFrom(items, token.id).filter(id => LS_STATUS_BY_ID[id]).map(id => LS_STATUS_BY_ID[id]);
+    const payloadStatuses = Array.isArray(data.statuses) ? data.statuses : [];
+    const payloadExtras = payloadStatuses.filter(n => !LS_STATUS_BY_NAME[n]);
+    const nextStatuses = payloadExtras.concat(LS_STATUS_ORDER.filter(n => tokenShared.includes(n)));
+    if (payloadStatuses.slice().sort().join(',') !== nextStatuses.slice().sort().join(',')){
+      next.statuses = nextStatuses;
+      any = true;
+      statusLogs[pkey] = nextStatuses.filter(n => LS_STATUS_BY_NAME[n]).join(', ') || 'нет';
+    }
     if (!any) continue;
     updates[pkey] = { ...data, ...next, updatedAt: stamp(), writer: myWriter };
   }
@@ -117,7 +151,7 @@ async function bridgeOnce(){
     await OBR.room.setMetadata(updates);
     log('bridged ' + keys.map(k => {
       const u = updates[k];
-      return (u.pilot || u.callsign || '?') + ' HP ' + u.hp + ' / Heat ' + u.heat + ' / Pilot HP ' + u.pilotHp + ' / Overshield ' + u.overshield;
+      return (u.pilot || u.callsign || '?') + ' HP ' + u.hp + ' / Heat ' + u.heat + ' / Pilot HP ' + u.pilotHp + ' / Overshield ' + u.overshield + (statusLogs[k] ? ' / статусы: ' + statusLogs[k] : '');
     }).join('; '));
   } catch (e){}
 }
