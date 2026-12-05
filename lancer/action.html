@@ -39,11 +39,12 @@
   .sg-value.heat { color:#f08c00; }
   .sg-max { color:#9aa7b5; font-weight:400; }
   .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; white-space:nowrap; }
-  /* v469: the third row of the stat grid — Evasion spans columns 1-2
-  and its value sits right after the label with a gap (not pushed to
-  the right edge of the span), E-Def sits in column 3, right under the
-  icons. */
-  .sg-ev { grid-column:1 / 3; display:flex; gap:6px; align-items:baseline; flex-wrap:balance; align-content:revert-layer; }
+  /* v471: the third row of the stat grid — Evasion spans columns 1-2
+  as one flex item (space-between: label left, value right, under the
+  Heat digits). Evasion is NOT a grid cell in column 1, so column 1
+  stays sized by Heat and the table does not get wider. E-Def sits in
+  column 3, right under the icons. */
+  .sg-ev { grid-column:1 / 3; display:flex; justify-content:space-between; align-items:baseline; flex-wrap:balance; align-content:revert-layer; }
   .sg-ed { display:flex; gap:4px; align-items:baseline; padding-left:2px; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
@@ -130,15 +131,17 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v470: the user's DevTools tweaks — stat grid column gap 5px,
-// Evasion gap 6px with flex-wrap balance and align-content
-// revert-layer, E-Def padded 2px left, and a colon after both labels
-// (Evasion: 8, E-Def: 8). v469: the Evasion value sits right after the
-// label with a gap (not pushed to the right edge of the span). v468: Evasion and E-Def are
-// the third row of the stat grid (Evasion spans columns 1-2, E-Def
-// starts in column 3 right under the icons), the dot separator between
-// them is gone, and Overshield stays in the compact row only when it is
-// above zero. v467: the badge icon is 16px (was 14) and nudged 1px up,
+// v471: Evasion is left-aligned and its value is right-aligned via
+// space-between on the spanning cell — Evasion is NOT a grid cell in
+// column 1, so the table does not get wider (column 1 stays sized by
+// Heat). This supersedes v469. v470: the user's DevTools tweaks — stat
+// grid column gap 5px, Evasion gap 6px with flex-wrap balance and
+// align-content revert-layer, E-Def padded 2px left, and a colon after
+// both labels (Evasion: 8, E-Def: 8). v468: Evasion and E-Def are the
+// third row of the stat grid (Evasion spans columns 1-2, E-Def starts
+// in column 3 right under the icons), the dot separator between them is
+// gone, and Overshield stays in the compact row only when it is above
+// zero. v467: the badge icon is 16px (was 14) and nudged 1px up,
 // so it sits level with the text — the badge itself keeps its height
 // (a transform moves it visually without touching the layout). v466: the status
 // glyphs are inlined (the extension's black disc is removed, the glyph
@@ -365,13 +368,15 @@ async function renderRoster(metadata){
     // v456: the GM's delete button sits under the avatar — it hides the
     // card (an absent player) by writing a hidden stub to the room key.
     const delBtn = isGM ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
-    // v469: the stats are three rows now — HP | current/max |
+    // v471: the stats are three rows now — HP | current/max |
     // shields (Structure), Heat | current/max | nuclear (Reactor
     // Stress), then Evasion | E-Def as the third row. Evasion spans
-    // columns 1-2 with its value right after the label (a gap, not a
-    // separate column) and E-Def starts in column 3, right under the
-    // icons. The words Structure and Reactor Stress are gone; the
-    // icons alone carry them. The three columns line up like a table.
+    // columns 1-2 as one flex item (space-between: label left, value
+    // right, under the Heat digits) — it is NOT a grid cell in column
+    // 1, so column 1 stays sized by Heat and the table does not get
+    // wider. E-Def starts in column 3, right under the icons. The
+    // words Structure and Reactor Stress are gone; the icons alone
+    // carry them. The three columns line up like a table.
     const icons = (ico, n) => (typeof n === 'number' && n > 0) ? ico.repeat(Math.min(n, 20)) : '';
     const curMax = (cur, max) => (typeof cur === 'number' ? String(cur) : '—') + '<span class="sg-max">' + (typeof max === 'number' ? '/' + max : '') + '</span>';
     const grid = '<div class="stat-grid">'
