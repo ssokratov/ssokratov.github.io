@@ -11,10 +11,17 @@
   .player { border:1px solid #2c3542; border-radius:8px; padding:8px 10px; margin-bottom:8px; background:#1e2530; }
   .player-name { font-weight:700; margin-bottom:6px; }
   .player-name span { color:#9aa7b5; font-weight:400; }
-  .stats { display:flex; flex-wrap:wrap; gap:6px; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .row:last-child { margin-bottom:0; }
   .stat { background:#171c24; border:1px solid #2c3542; border-radius:6px; padding:3px 7px; font-size:13px; white-space:nowrap; }
-  .stat b { color:#ffb000; }
+  .stat b { color:#ffb000; font-size:15px; }
   .stat span { color:#9aa7b5; font-size:11px; margin-right:4px; }
+  .stat .max { margin-right:0; }
+  .stat .ev { color:#51cf66; }
+  .stat .edef { color:#4dabf7; }
+  .stat .armor { color:#9aa7b5; }
+  .stat.dz { color:#ffd43b; border-color:#ffd43b; font-weight:700; }
+  .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
 </head>
@@ -24,6 +31,9 @@
 <div id="roster"></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v436: roster rows in the requested order — HP | Overshield | Structure |
+// Pilot HP, then Heat | Reactor Stress, then Evasion | E-Def | Armor.
+// Current numbers are bigger than maxima; Evasion green, E-Def blue, Armor gray.
 // v434: the action popover is the party roster — one card per player, read
 // live from room metadata (lancer-tracker/p/*). The "Открыть трекер" button
 // stays on top so it is always within reach, including on phones.
@@ -42,9 +52,38 @@ async function openTracker(){
 document.getElementById('openBtn').addEventListener('click', openTracker);
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
-function pair(v, m){ return (typeof v === 'number' && typeof m === 'number') ? v + '/' + m : (typeof v === 'number' ? String(v) : '—'); }
-function num(v){ return (typeof v === 'number') ? String(v) : '—'; }
-function stat(label, value){ return '<span class="stat"><span>' + label + '</span><b>' + value + '</b></span>'; }
+function pairStat(label, cur, max){
+  const c = (typeof cur === 'number') ? String(cur) : '—';
+  const m = (typeof max === 'number') ? '<span class="max">/' + max + '</span>' : '';
+  return '<span class="stat"><span>' + label + '</span><b>' + c + '</b>' + m + '</span>';
+}
+function numStat(label, value, cls){
+  const v = (typeof value === 'number') ? String(value) : '—';
+  return '<span class="stat"><span>' + label + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>';
+}
+// Status badge colors mirror STATUS_INFO in index.html; unknown statuses
+// fall back to amber.
+const STATUS_COLORS = {
+  'Danger Zone': '#ff6b6b', 'Down and Out': '#868e96', 'Engaged': '#e8590c',
+  'Exposed': '#e03131', 'Hidden': '#2f9e44', 'Invisible': '#7048e8',
+  'Prone': '#a16207', 'Shut Down': '#495057', 'Immobilized': '#1971c2',
+  'Impaired': '#f08c00', 'Jammed': '#c2255c', 'Lock On': '#0b7285',
+  'Shredded': '#862e9c', 'Slowed': '#5c940d', 'Stunned': '#3b5bdb', 'Burn': '#d9480f'
+};
+function statusBadges(d){
+  // Danger Zone is not a badge — it shows yellow after Reactor Stress in
+  // the Heat row (v436), so it is filtered out here to avoid showing twice.
+  const list = (Array.isArray(d.statuses) ? d.statuses : []).filter(s => s !== 'Danger Zone');
+  if (!list.length) return '';
+  return '<div class="row">' + list.map(s => {
+    const c = STATUS_COLORS[s] || '#ffb000';
+    return '<span class="badge" style="color:' + c + ';border-color:' + c + '">' + esc(s) + '</span>';
+  }).join('') + '</div>';
+}
+function dzChip(d){
+  const list = Array.isArray(d.statuses) ? d.statuses : [];
+  return list.includes('Danger Zone') ? '<span class="stat dz">Danger Zone</span>' : '';
+}
 function renderRoster(metadata){
   const el = document.getElementById('roster');
   const players = Object.keys(metadata || {})
@@ -59,17 +98,11 @@ function renderRoster(metadata){
   el.innerHTML = players.map(d => {
     const name = esc(d.pilot || d.playerName || 'Пилот');
     const mech = esc(d.mech || '');
-    return '<div class="player"><div class="player-name">' + name + (mech ? ' <span>· ' + mech + '</span>' : '') + '</div><div class="stats">'
-      + stat('HP', pair(d.hp, d.maxHp))
-      + stat('HP пилота', pair(d.pilotHp, d.pilotMaxHp))
-      + stat('Overshield', num(d.overshield))
-      + stat('Heat', pair(d.heat, d.heatMax))
-      + stat('Structure', pair(d.structure, d.maxStructure))
-      + stat('Stress', pair(d.stress, d.maxStress))
-      + stat('Evasion', num(d.evasion))
-      + stat('E-Def', num(d.edefense))
-      + stat('Armor', num(d.armor))
-      + '</div></div>';
+    return '<div class="player"><div class="player-name">' + name + (mech ? ' <span>· ' + mech + '</span>' : '') + '</div>'
+      + '<div class="row">' + pairStat('HP', d.hp, d.maxHp) + numStat('Overshield', d.overshield) + pairStat('Structure', d.structure, d.maxStructure) + pairStat('Pilot HP', d.pilotHp, d.pilotMaxHp) + '</div>'
+      + '<div class="row">' + pairStat('Heat', d.heat, d.heatMax) + pairStat('Reactor Stress', d.stress, d.maxStress) + dzChip(d) + '</div>'
+      + '<div class="row">' + numStat('Evasion', d.evasion, 'ev') + numStat('E-Def', d.edefense, 'edef') + numStat('Armor', d.armor, 'armor') + '</div>'
+      + statusBadges(d) + '</div>';
   }).join('');
 }
 OBR.onReady(async () => {
