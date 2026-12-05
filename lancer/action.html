@@ -123,14 +123,18 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v452: fit the popover height to the content — no fixed/minimum height,
+// v462: fit the popover height to the content — no fixed/minimum height,
 // so the roster tab stays small and can stay open on the scene. Runs
 // after every render (and on resize / font load, which can shift the
 // layout). The manifest height (720) is only the pre-JS fallback.
+// The height is measured on the BODY, not the document element: the
+// root's scrollHeight is the viewport height when the content is
+// shorter, so it always reported the tall manifest height (720) and
+// the popover never shrank — that is why it stayed so tall.
 let lastFitHeight = 0;
 function fitHeight(){
   try {
-    const h = document.documentElement.scrollHeight;
+    const h = document.body ? document.body.scrollHeight : 0;
     if (!h || h === lastFitHeight) return;
     lastFitHeight = h;
     OBR.action.setHeight(h).catch(() => {});
