@@ -11,6 +11,9 @@
   .player { border:1px solid #2c3542; border-radius:8px; padding:5px 10px; margin-bottom:5px; background:#1e2530; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
   .avatar { width:72px; height:72px; flex:0 0 72px; border-radius:8px; object-fit:cover; background:#171c24; }
+  .avatar-btn { width:72px; height:72px; flex:0 0 72px; padding:0; border:0; background:none; cursor:pointer; position:relative; border-radius:8px; }
+  .avatar-btn .avatar { display:block; }
+  .avatar-btn::after { content:'✕'; position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:rgba(0,0,0,.65); color:#e8ecf1; font:700 10px/16px Roboto, sans-serif; text-align:center; }
   .avatar-ph { width:72px; height:72px; flex:0 0 72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; margin-bottom:2px; }
@@ -185,7 +188,7 @@ async function renderRoster(metadata){
       OBR.room.setMetadata({ [BIND_PREFIX + pid]: { tokenId: found.tokenId, tokenName: binding.tokenName || '' } }).catch(() => {});
     }
     const avatar = found
-      ? '<img class="avatar" src="' + esc(found.url) + '" alt="">'
+      ? '<button type="button" class="avatar-btn" data-unbind="' + esc(pid) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
       : '<button type="button" class="avatar-ph" data-bind="' + esc(pid) + '">ASSIGN SELECTED TOKEN</button>';
     return '<div class="player"><div class="player-main">' + avatar
       + '<div class="player-info"><div class="player-name">' + name + (mech ? ' <span>— ' + mech + '</span>' : '') + '</div>'
@@ -198,6 +201,14 @@ async function renderRoster(metadata){
   }).join('');
   el.querySelectorAll('[data-bind]').forEach(btn => {
     btn.addEventListener('click', () => { const pid = btn.getAttribute('data-bind'); if (pid) bindSelectedToken(pid); });
+  });
+  el.querySelectorAll('[data-unbind]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pid = btn.getAttribute('data-unbind');
+      if (!pid) return;
+      // Unbind by writing an empty binding — the placeholder comes back.
+      OBR.room.setMetadata({ [BIND_PREFIX + pid]: { tokenId: '', tokenName: '' } }).catch(() => {});
+    });
   });
 }
 OBR.onReady(async () => {
