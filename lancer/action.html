@@ -43,7 +43,7 @@
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
   .badges { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
   .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
-  .badge-ico { width:14px; height:14px; vertical-align:middle; margin-right:4px; }
+  .badge-ico { width:16px; height:16px; vertical-align:middle; margin-right:4px; transform:translateY(-1px); }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
 </head>
@@ -124,9 +124,12 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v466: the status glyphs are inlined (the extension's black disc is
-// removed, the glyph is currentColor — the badge's own status color,
-// no background) and the tooltip is the Russian description. v465: the
+// v467: the badge icon is 16px (was 14) and nudged 1px up, so it sits
+// level with the text — the badge itself keeps its height (a transform
+// moves it visually without touching the layout). v466: the status
+// glyphs are inlined (the extension's black disc is removed, the glyph
+// is currentColor — the badge's own status color, no background) and
+// the tooltip is the Russian description. v465: the
 // roster card is transparent (no border, no background — the native
 // Owlbear background shows through the whole card), the name has no
 // bottom margin, the compact row is pulled up 4px, and the stat grid
