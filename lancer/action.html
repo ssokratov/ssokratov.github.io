@@ -6,7 +6,7 @@
 <title>Lancer Tracker — Owlbear</title>
 <style>
   body { margin:0; background:#171c24; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; padding:12px; box-sizing:border-box; }
-  #openBtn { display:block; width:100%; background:#ffb000; color:#171c24; border:0; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-bottom:8px; }
+  #openBtn { display:block; width:100%; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-top:8px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border:1px solid #2c3542; border-radius:8px; padding:5px 10px; margin-bottom:5px; background:#1e2530; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
@@ -36,11 +36,14 @@
 </style>
 </head>
 <body>
-<button type="button" id="openBtn">Открыть трекер</button>
-<p id="msg">Трекер откроется на весь экран.</p>
 <div id="roster"></div>
+<p id="msg" hidden></p>
+<button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v452: the open button is an orange outline at the bottom of the
+// roster, and the "tracker opens full screen" hint text is gone (the
+// error line stays, hidden, and only shows if opening fails).
 // v451: the roster is narrow now (popover 400x720) — the name is the
 // callsign only (pilot and mech names dropped), Pilot HP is gone, and
 // Danger Zone is a shimmering tag at the bottom (dzGlow) with the
@@ -70,10 +73,33 @@ async function openTracker(){
     await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
     OBR.action.close();
   } catch (e){
-    document.getElementById('msg').textContent = 'Не удалось открыть трекер: ' + (e && e.message ? e.message : e);
+    showMsg('Не удалось открыть трекер: ' + (e && e.message ? e.message : e));
   }
 }
 document.getElementById('openBtn').addEventListener('click', openTracker);
+
+// The status line under the roster — hidden until there is something to
+// say (a bind result or an open error). v452: the full-screen hint is gone.
+function showMsg(text){
+  const m = document.getElementById('msg');
+  if (!m) return;
+  m.textContent = text;
+  m.hidden = false;
+}
+
+// v452: fit the popover height to the content — no fixed/minimum height,
+// so the roster tab stays small and can stay open on the scene. Runs
+// after every render (and on resize / font load, which can shift the
+// layout). The manifest height (720) is only the pre-JS fallback.
+let lastFitHeight = 0;
+function fitHeight(){
+  try {
+    const h = document.documentElement.scrollHeight;
+    if (!h || h === lastFitHeight) return;
+    lastFitHeight = h;
+    OBR.action.setHeight(h).catch(() => {});
+  } catch (e){ /* the popover keeps its manifest height */ }
+}
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
 function pairStat(label, cur, max){
@@ -156,18 +182,17 @@ function tokenImageFor(binding){
   return null;
 }
 async function bindSelectedToken(bkey){
-  const msg = document.getElementById('msg');
   let sel = [];
   try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
-  if (!sel.length){ if (msg) msg.textContent = 'Сначала выбери токен на карте.'; return; }
+  if (!sel.length){ showMsg('Сначала выбери токен на карте.'); return; }
   let items = [];
   try { items = await OBR.scene.items.getItems(sel); } catch (e){ items = []; }
   const token = (items || []).find(it => it && it.type === 'IMAGE');
-  if (!token){ if (msg) msg.textContent = 'Выбранное — не токен. Выбери картинку токена на карте.'; return; }
+  if (!token){ showMsg('Выбранное — не токен. Выбери картинку токена на карте.'); return; }
   try {
     await OBR.room.setMetadata({ [bkey]: { tokenId: token.id, tokenName: token.name || '' } });
-    if (msg) msg.textContent = 'Трекер откроется на весь экран.';
-  } catch (e){ if (msg) msg.textContent = 'Не удалось привязать токен: ' + (e && e.message ? e.message : e); }
+    showMsg('Токен привязан.');
+  } catch (e){ showMsg('Не удалось привязать токен: ' + (e && e.message ? e.message : e)); }
 }
 let rosterTimer = null;
 function scheduleRosterRefresh(){
@@ -228,6 +253,7 @@ async function renderRoster(metadata){
       OBR.room.setMetadata({ [bkey]: { tokenId: '', tokenName: '' } }).catch(() => {});
     });
   });
+  fitHeight();
 }
 OBR.onReady(async () => {
   try {
@@ -235,6 +261,8 @@ OBR.onReady(async () => {
     renderRoster(await OBR.room.getMetadata());
     OBR.room.onMetadataChange(renderRoster);
     OBR.scene.items.onChange(scheduleRosterRefresh);
+    window.addEventListener('resize', fitHeight);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitHeight());
   } catch (e){ /* the roster must never break the open button */ }
 });
 </script>
