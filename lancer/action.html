@@ -41,6 +41,11 @@
 <div id="roster"></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
+// v451: the roster is narrow now (popover 400x720) — the name is the
+// callsign only (pilot and mech names dropped), Pilot HP is gone, and
+// Danger Zone is a shimmering tag at the bottom (dzGlow) with the
+// status badges. Rows: HP | Overshield | Structure, then Heat |
+// Reactor Stress, then Evasion | E-Def | Armor.
 // v441: one roster card per CHARACTER — the room key and the token
 // binding are per character (pilot + callsign + mech), so the same player
 // can play two characters at once and each gets its own card.
@@ -49,14 +54,9 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // v438: each card shows the player's token image on the left (fixed 72x72,
 // read from the current scene via the binding in room metadata). The stat
 // chips lost their frames — stats are plain text separated by centered
-// dots; Overshield shows only when present; Danger Zone is plain shimmering
-// text (dzGlow, like the tracker's thermometer) after Reactor Stress;
-// status badges stay as pills at the bottom of the card. The avatar height
-// covers only the name + stat rows — the optional badges row sits below it.
-// v437: name line like the Drive file names — Name (callsign) — Mech.
-// v436: roster rows in the requested order — HP | Overshield | Structure |
-// Pilot HP, then Heat | Reactor Stress, then Evasion | E-Def | Armor.
-// Current numbers are bigger than maxima; Evasion green, E-Def blue, Armor gray.
+// dots; Overshield shows only when present; status badges stay as pills
+// at the bottom of the card. The avatar height covers only the name +
+// stat rows — the optional badges row sits below it.
 // v434: the action popover is the party roster — one card per player, read
 // live from room metadata (lancer-tracker/p/*). The "Открыть трекер" button
 // stays on top so it is always within reach, including on phones.
@@ -95,18 +95,15 @@ const STATUS_COLORS = {
   'Shredded': '#862e9c', 'Slowed': '#5c940d', 'Stunned': '#3b5bdb', 'Burn': '#d9480f'
 };
 function statusBadges(d){
-  // Danger Zone is not a badge — it shows shimmering after Reactor Stress
-  // in the Heat row (v436/v438), so it is filtered out here to avoid showing twice.
-  const list = (Array.isArray(d.statuses) ? d.statuses : []).filter(s => s !== 'Danger Zone');
+  const list = Array.isArray(d.statuses) ? d.statuses : [];
   if (!list.length) return '';
   return '<div class="badges">' + list.map(s => {
+    // v451: Danger Zone is a tag at the bottom after all — but it
+    // keeps shimmering (dzGlow) instead of a plain colored border.
+    if (s === 'Danger Zone') return '<span class="badge dz">' + esc(s) + '</span>';
     const c = STATUS_COLORS[s] || '#ffb000';
     return '<span class="badge" style="color:' + c + ';border-color:' + c + '">' + esc(s) + '</span>';
   }).join('') + '</div>';
-}
-function dzText(d){
-  const list = Array.isArray(d.statuses) ? d.statuses : [];
-  return list.includes('Danger Zone') ? '<span class="dz">Danger Zone</span>' : '';
 }
 function row(items){ return '<div class="row">' + items.filter(Boolean).join('<span class="dot">·</span>') + '</div>'; }
 
@@ -195,13 +192,11 @@ async function renderRoster(metadata){
   }
   if (!cachedItems) await refreshSceneItems();
   el.innerHTML = players.map(d => {
-    const pilotName = String(d.pilot || '').trim();
+    // v451: the name is the callsign only — the pilot and mech names
+    // are dropped so the popover can be much narrower. Fall back to
+    // the pilot name (then the player name) when there is no callsign.
     const callsign = String(d.callsign || '').trim();
-    let pilot;
-    if (pilotName) pilot = (callsign && callsign !== pilotName) ? pilotName + ' (' + callsign + ')' : pilotName;
-    else pilot = callsign || d.playerName || 'Пилот';
-    const name = esc(pilot);
-    const mech = esc(d.mech || '');
+    const name = esc(callsign || String(d.pilot || '').trim() || d.playerName || 'Пилот');
     // The player id is in the payload's updatedBy (the OBR player id the
     // tracker pushed under); the token binding is per character (v441).
     const bkey = bindKeyFor(d);
@@ -214,9 +209,9 @@ async function renderRoster(metadata){
       ? '<button type="button" class="avatar-btn" data-unbind="' + esc(bkey) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
       : '<button type="button" class="avatar-ph" data-bind="' + esc(bkey) + '">ASSIGN SELECTED TOKEN</button>';
     return '<div class="player"><div class="player-main">' + avatar
-      + '<div class="player-info"><div class="player-name">' + name + (mech ? ' <span>— ' + mech + '</span>' : '') + '</div>'
-      + row([pairStat('HP', d.hp, d.maxHp), (typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', pairStat('Structure', d.structure, d.maxStructure), pairStat('Pilot HP', d.pilotHp, d.pilotMaxHp)])
-      + row([pairStat('Heat', d.heat, d.heatMax), pairStat('Reactor Stress', d.stress, d.maxStress), dzText(d)])
+      + '<div class="player-info"><div class="player-name">' + name + '</div>'
+      + row([pairStat('HP', d.hp, d.maxHp), (typeof d.overshield === 'number' && d.overshield > 0) ? numStat('Overshield', d.overshield) : '', pairStat('Structure', d.structure, d.maxStructure)])
+      + row([pairStat('Heat', d.heat, d.heatMax), pairStat('Reactor Stress', d.stress, d.maxStress)])
       + row([numStat('Evasion', d.evasion, 'ev'), numStat('E-Def', d.edefense, 'edef'), numStat('Armor', d.armor, 'armor')])
       + '</div></div>'
       + statusBadges(d)

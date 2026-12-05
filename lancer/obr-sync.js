@@ -268,10 +268,15 @@ async function initObrSync(){
     } finally { applyingRemote = false; }
   }
 
-  // v442: Owl Trackers — sync the bound token's HP / Heat / Pilot HP /
+  // v442/v451: Owl Trackers — sync the bound token's HP / Heat /
   // Overshield trackers with this sheet, both ways, while the token is
-  // bound. Only trackers that already exist on the token are touched
-  // (nothing is created or deleted — the DM decides what is tracked).
+  // bound. v451: the tracker OWNS the format for character tokens
+  // (the DM agreed) — on bind it creates the three trackers in our
+  // format (HP and Heat as value-max bars, Overshield as a counter)
+  // with the sheet's values, and deletes every other tracker on the
+  // token (Armor, Evasion, Pilot HP, ...). No passive "only update
+  // what exists" logic: a new-scene token has no trackers, and Insert
+  // Default fills them with zeros that would clobber the real HP.
   // The tracker is the source of truth on bind (live) and while it is
   // open; on open it was asleep, so it adopts from the room/token
   // instead of pushing its stale sheet over them (v447 — see
@@ -286,7 +291,7 @@ async function initObrSync(){
   // a tracker opened later pulls the fresh numbers instead of pushing
   // the old sheet over the token.
   const OT_KEY = 'com.owl-trackers/trackers';
-  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'pilot hp': 'pilotHp', 'overshield': 'overshield' };
+  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield' };
   let currentBinding = null; // {tokenId, tokenName} of my character's token
   let lastTokenValues = null; // the four values as last written/read on the token
   let applyingToken = false; // applying token values — suppress the token echo push
@@ -571,11 +576,10 @@ async function initObrSync(){
     return {
       hp: Math.max(0, Math.floor(get('mech.hp') || 0)),
       heat: Math.max(0, Math.floor(get('mech.heat') || 0)),
-      pilotHp: Math.max(0, Math.floor(get('pilot.hp') || 0)),
       overshield: Math.max(0, Math.floor(get('mech.overshield') || 0))
     };
   }
-  // Read the four named trackers off a token item (only the ones that
+  // Read the three named trackers off a token item (only the ones that
   // exist). The variant is FLAT on the tracker object (v445 — the v442
   // code read a nested variant object that does not exist, so no tracker
   // ever matched): variant is a string, value/max are top-level fields.
@@ -624,6 +628,15 @@ async function initObrSync(){
     clearTimeout(tokenTimer);
     tokenTimer = setTimeout(pushTokenNow, 300);
   }
+  // v451: the tracker OWNS the Owl Trackers format on the bound token.
+  // Push the sheet's HP / Heat / Overshield, creating any missing
+  // tracker in our format (HP and Heat as value-max bars, Overshield
+  // as a counter — the extension's own createBar/createCounter shapes,
+  // with its id (Date.now()-random) and color (palette index) formulas)
+  // and deleting every other tracker on the token (Armor, Evasion,
+  // Pilot HP, ...). Runs on bind, on open/resume (via the adopt) and
+  // on every local change (debounced) — so a new-scene token gets its
+  // trackers at once, and the DM never needs Insert Default.
   async function pushTokenNow(){
     if (applyingToken) return;
     if (!currentBinding || !currentBinding.tokenId) return;
@@ -639,29 +652,64 @@ async function initObrSync(){
       } catch (e){ token = null; }
       if (!token){ setObrTokenStatus('Токен: ' + otName + ' — не найден на сцене'); return; }
     }
-    const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : null;
-    if (!trackers){ setObrTokenStatus('Токен: ' + otName + ' — на токене нет трекеров Owl Trackers'); return; } // no Owl Trackers on this token — nothing to sync
+    const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : [];
     const vals = sheetTokenValues();
-    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax'), pilotHp: get('pilot.hpMax') };
-    let changed = false;
-    const matched = [];
-    const next = trackers.map(t => {
-      if (!t || typeof t.name !== 'string') return t;
-      const k = OT_NAME_MAP[t.name.trim().toLowerCase()];
-      if (!k) return t;
-      // v445: the variant is flat (a string on the tracker, value/max
-      // top-level) — see otValuesFrom. Counters sync like plain values.
-      if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') return t;
-      if (matched.indexOf(k) < 0) matched.push(k);
+    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax') };
+    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
+    // The extension's own id/color formulas (trackerHelpersBasic.ts):
+    // id is Date.now()-random, color is a palette index 0-8.
+    const otCreateId = () => Date.now() + '-' + Math.floor(Math.random() * 10000);
+    const otCreateColor = (list, variant) => {
+      const count = list.filter(t => t && t.variant === variant).length;
+      if (variant === 'value') return (5 + count * 2) % 9;
+      if (variant === 'counter') return (6 + count * 2) % 9;
+      if (variant === 'value-max') return (2 + count * 4) % 9;
+      return (2 + count * 2) % 9;
+    };
+    const created = [];
+    const deleted = [];
+    const next = [];
+    const seen = new Set();
+    let valueChanged = false;
+    for (const t of trackers){
+      if (!t || typeof t !== 'object') continue;
+      const k = typeof t.name === 'string' ? OT_NAME_MAP[t.name.trim().toLowerCase()] : undefined;
+      if (!k){
+        // Not one of the three — the tracker owns the format: delete it.
+        deleted.push(typeof t.name === 'string' && t.name ? t.name : '(без имени)');
+        continue;
+      }
+      if (seen.has(k)){ deleted.push(otLabel[k] + ' (дубль)'); continue; } // duplicate — keep the first
+      seen.add(k);
+      if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter') continue; // a checkbox named "HP" is a misconfiguration — drop it
       const nv = { ...t, value: vals[k] };
       // Overshield has no maximum in the tracker — never touch max.
       if (t.variant === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.max = maxima[k];
-      if (nv.value !== t.value || nv.max !== t.max) changed = true;
-      return nv;
-    });
-    const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
-    if (!matched.length){ setObrTokenStatus('Токен: ' + otName + ' — трекеры HP / Heat / Pilot HP / Overshield не найдены'); lastTokenValues = { ...vals }; return; }
-    if (!changed){ lastTokenValues = { ...vals }; setObrTokenStatus('Токен: ' + otName + ' — синк включён (' + matched.map(k => otLabel[k]).join(', ') + ')'); return; }
+      if (nv.value !== t.value || nv.max !== t.max) valueChanged = true;
+      next.push(nv);
+    }
+    for (const k of ['hp', 'heat', 'overshield']){
+      if (seen.has(k)) continue;
+      // Missing — create it in our format.
+      const variant = k === 'overshield' ? 'counter' : 'value-max';
+      const nt = {
+        id: otCreateId(),
+        variant: variant,
+        color: otCreateColor(next, variant),
+        name: otLabel[k],
+        value: vals[k],
+      };
+      if (variant === 'value-max' && typeof maxima[k] === 'number') nt.max = maxima[k];
+      if (variant === 'counter') nt.inlineMath = false;
+      next.push(nt);
+      created.push(otLabel[k]);
+    }
+    const changed = created.length > 0 || deleted.length > 0 || valueChanged;
+    if (!changed){
+      lastTokenValues = { ...vals };
+      setObrTokenStatus('Токен: ' + otName + ' — синк включён (' + ['hp', 'heat', 'overshield'].map(k => otLabel[k]).join(', ') + ')');
+      return;
+    }
     try {
       await OBR.scene.items.updateItems([token.id], (draft) => {
         const item = draft[0];
@@ -670,7 +718,8 @@ async function initObrSync(){
         item.metadata[OT_KEY] = next;
       });
       lastTokenValues = { ...vals };
-      setObrTokenStatus('Токен: ' + otName + ' — записал ' + matched.map(k => otLabel[k] + ' ' + vals[k]).join(', '));
+      if (created.length || deleted.length) console.log('[lancer-ot] формат трекеров на токене: создал ' + (created.join(', ') || '—') + '; удалил ' + (deleted.join(', ') || '—'));
+      setObrTokenStatus('Токен: ' + otName + ' — записал ' + ['hp', 'heat', 'overshield'].map(k => otLabel[k] + ' ' + vals[k]).join(', '));
     } catch (e){ /* the token may be gone; the next change retries */ }
   }
   // Token -> tracker: the DM (or anyone) edited a tracker on the map.
@@ -680,21 +729,30 @@ async function initObrSync(){
     if (!values || !lastTokenValues) return;
     const next = {};
     let any = false;
-    for (const k of ['hp', 'heat', 'pilotHp', 'overshield']){
+    for (const k of ['hp', 'heat', 'overshield']){
       if (typeof values[k] !== 'number' || values[k] === lastTokenValues[k]) continue;
       next[k] = values[k];
       any = true;
     }
     if (!any) return;
+    // v451: Insert Default creates the trackers with zeros — two or
+    // more values dropping to 0 in one batch is a reset, not a real
+    // change (a real edit touches one tracker at a time). Do not adopt
+    // it; push the sheet's values back instead.
+    const zeroed = Object.keys(next).filter(k => next[k] === 0);
+    if (zeroed.length >= 2 && (get('mech.hp') !== 0 || get('mech.heat') !== 0 || get('mech.overshield') !== 0)){
+      console.log('[lancer-ot] токен сброшен в нули (Insert Default?) — восстанавливаю значения листа');
+      pushTokenSoon();
+      return;
+    }
     applyingToken = true;
     try {
       if (typeof next.hp === 'number') set('mech.hp', Math.max(0, Math.min(next.hp, get('mech.hpMax') || next.hp)));
       if (typeof next.heat === 'number') set('mech.heat', Math.max(0, Math.min(next.heat, get('mech.heatMax') || next.heat)));
-      if (typeof next.pilotHp === 'number') set('pilot.hp', Math.max(0, Math.min(next.pilotHp, get('pilot.hpMax') || next.pilotHp)));
       if (typeof next.overshield === 'number') set('mech.overshield', Math.max(0, next.overshield));
       save(); renderCounters(); renderLists();
       lastTokenValues = { ...lastTokenValues, ...next };
-      const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
+      const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
       const otName = (currentBinding && currentBinding.tokenName) || '—';
       setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(next).map(k => otLabel[k] + ' ' + next[k]).join(', '));
     } finally { applyingToken = false; }
@@ -788,7 +846,7 @@ async function initObrSync(){
     const sheet = sheetTokenValues();
     const toAdopt = {};
     let anyAdopt = false;
-    for (const k of ['hp', 'heat', 'pilotHp', 'overshield']){
+    for (const k of ['hp', 'heat', 'overshield']){
       if (typeof vals[k] !== 'number' || vals[k] === sheet[k]) continue;
       const roomV = roomData && typeof roomData[k] === 'number' ? roomData[k] : undefined;
       // Room == sheet -> the sheet is the published state, the token is
@@ -804,10 +862,9 @@ async function initObrSync(){
       try {
         if (typeof toAdopt.hp === 'number') set('mech.hp', Math.max(0, Math.min(toAdopt.hp, get('mech.hpMax') || toAdopt.hp)));
         if (typeof toAdopt.heat === 'number') set('mech.heat', Math.max(0, Math.min(toAdopt.heat, get('mech.heatMax') || toAdopt.heat)));
-        if (typeof toAdopt.pilotHp === 'number') set('pilot.hp', Math.max(0, Math.min(toAdopt.pilotHp, get('pilot.hpMax') || toAdopt.pilotHp)));
         if (typeof toAdopt.overshield === 'number') set('mech.overshield', Math.max(0, toAdopt.overshield));
         save(); renderCounters(); renderLists();
-        const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
+        const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
         const otName = (currentBinding && currentBinding.tokenName) || '—';
         setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(toAdopt).map(k => otLabel[k] + ' ' + toAdopt[k]).join(', '));
       } finally { applyingToken = false; }
