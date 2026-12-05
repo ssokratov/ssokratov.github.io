@@ -13,18 +13,33 @@
 //   payload: { hp, maxHp, pilotHp, pilotMaxHp, structure, maxStructure,
 //              stress, maxStress, heat, heatMax, overshield, evasion,
 //              edefense, armor, statuses[], pilot, mech, playerName,
-//              updatedAt, updatedBy } — the party roster in action.html
-//              reads the same payload, so it grows with the tracker.
+//              updatedAt, updatedBy, writer } — the party roster in
+//              action.html reads the same payload, so it grows with the tracker.
+//   writer: a random token per tracker tab. The player id is SHARED by
+//   all devices of one player, so it cannot tell my own write apart from
+//   another device's — the writer token can (v435). The loop guard
+//   ignores only writes carrying my own token.
 //   local -> room: save() is wrapped — every mutation (HP tap, status
 //   toggle, ...) pushes, debounced 300ms for hold-to-repeat.
 //   room -> local: onMetadataChange applies a payload for my key when it
 //   is newer and not my own write; while applying, the push is suppressed
 //   (applyingRemote), so no echo loop. Last writer wins.
-//   on open the phone pushes its local sheet (the sheet in front of the
-//   player is the truth at open); live edits after that sync both ways.
+//   Reverse sync applies COMBAT TRACKERS ONLY (hp, pilot HP, structure,
+//   stress, heat, overshield, statuses). Derived stats (evasion,
+//   edefense, armor) and maxima are display-only in the payload — the
+//   build that computes them lives in this sheet and is never overwritten.
+//   on open the tracker pulls the room state if it is newer than this
+//   sheet (another device of mine may hold the freshest numbers) and
+//   pushes local only otherwise; a plain push-on-open used to clobber
+//   the other device's newer numbers (v435).
+//   updatedAt is a Lamport-style stamp (max(wall clock, last seen + 1))
+//   so device clock skew cannot shadow a genuinely newer write.
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 
 const OBR_META_PREFIX = 'lancer-tracker/p/';
+// localStorage key for the last-local-mutation timestamp (written by the
+// tracker's save() in index.html, read here to decide the open-time pull).
+const LS_UPDATED_AT = 'lancer-tracker/updatedAt';
 // The modal id must match action.html (MODAL_ID) — the close button on the
 // Rules tab calls OBR.modal.close with it.
 const OBR_MODAL_ID = 'lancer-tracker/modal';
@@ -57,9 +72,23 @@ async function initObrSync(){
   const me = await OBR.player.getId();
   const myName = await OBR.player.getName();
   const myKey = OBR_META_PREFIX + me;
+  // v435: one random token per tracker tab. The OBR player id is shared by
+  // ALL devices of one player, so it cannot tell my own write apart from
+  // another device's write — the old `updatedBy === me` guard made every
+  // device ignore every other device's numbers. The writer token can.
+  const myWriter = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   let lastAppliedAt = 0;
+  let lastSeenAt = 0;
   let applyingRemote = false;
   let pushTimer = null;
+
+  // Lamport-style stamp: never below the newest timestamp seen, so a
+  // device whose clock runs behind cannot shadow a genuinely newer write.
+  function stamp(){
+    const t = Math.max(Date.now(), lastSeenAt + 1);
+    lastSeenAt = t;
+    return t;
+  }
 
   function payload(){
     return {
@@ -74,7 +103,7 @@ async function initObrSync(){
       evasion: get('mech.evasion'), edefense: get('mech.edef'), armor: get('mech.armor'),
       statuses: [...(S.statuses || [])],
       pilot: (S.pilot && S.pilot.name) || '', mech: (S.mech && S.mech.name) || '',
-      playerName: myName, updatedAt: Date.now(), updatedBy: me
+      playerName: myName, updatedAt: stamp(), updatedBy: me, writer: myWriter
     };
   }
   function pushSoon(){
@@ -84,14 +113,21 @@ async function initObrSync(){
   }
   async function pushNow(){
     try {
-      await OBR.room.setMetadata({ [myKey]: payload() });
+      const data = payload();
+      await OBR.room.setMetadata({ [myKey]: data });
+      try { localStorage.setItem(LS_UPDATED_AT, String(data.updatedAt)); } catch (e){}
       setObrStatus(true, myName);
     } catch (e){ setObrStatus(false, myName); }
   }
+  // Reverse sync applies COMBAT TRACKERS ONLY — the numbers that change
+  // mid-fight. Derived stats (evasion, edefense, armor) and maxima are
+  // display-only in the payload (the roster reads them); the build that
+  // computes them lives in this sheet and is never overwritten.
   function applyRemote(data){
-    if (!data || data.updatedBy === me) return;
-    if (typeof data.updatedAt === 'number' && data.updatedAt <= lastAppliedAt) return;
+    if (!data || data.writer === myWriter) return false;
+    if (typeof data.updatedAt === 'number' && data.updatedAt <= lastAppliedAt) return false;
     lastAppliedAt = data.updatedAt || Date.now();
+    lastSeenAt = Math.max(lastSeenAt, data.updatedAt || 0);
     applyingRemote = true;
     try {
       if (typeof data.hp === 'number') set('mech.hp', Math.max(0, data.hp));
@@ -102,7 +138,11 @@ async function initObrSync(){
       if (typeof data.overshield === 'number') set('mech.overshield', Math.max(0, data.overshield));
       if (Array.isArray(data.statuses)) S.statuses = data.statuses.filter(n => STATUS_INFO[n]);
       save(); renderCounters(); renderLists();
+      // The sheet now holds the remote numbers — its timestamp is the
+      // remote one, not "now" (save() just stamped now; overwrite it).
+      try { localStorage.setItem(LS_UPDATED_AT, String(data.updatedAt || Date.now())); } catch (e){}
       setObrStatus(true, myName);
+      return true;
     } finally { applyingRemote = false; }
   }
 
@@ -116,6 +156,17 @@ async function initObrSync(){
   // modals have no native close affordance, so the tracker closes itself.
   window.obrCloseTracker = function(){ OBR.modal.close(OBR_MODAL_ID).catch(() => {}); };
   setObrStatus(true, myName);
-  // The sheet in front of the player is the truth at open.
-  setTimeout(pushNow, 1000);
+  // On open, pull the room state if it is newer than this sheet (another
+  // device of mine may hold the freshest numbers); otherwise push local.
+  // A plain push-on-open used to clobber the other device's newer numbers.
+  let pulled = false;
+  try {
+    const roomMeta = await OBR.room.getMetadata();
+    const roomData = roomMeta && roomMeta[myKey];
+    const localTs = +(localStorage.getItem(LS_UPDATED_AT) || 0);
+    if (roomData && typeof roomData.updatedAt === 'number' && roomData.updatedAt > localTs) {
+      pulled = applyRemote(roomData);
+    }
+  } catch (e){ /* fall through to pushing local */ }
+  if (!pulled) setTimeout(pushNow, 1000);
 }
