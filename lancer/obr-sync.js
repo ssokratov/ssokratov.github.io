@@ -272,9 +272,12 @@ async function initObrSync(){
   // Overshield trackers with this sheet, both ways, while the token is
   // bound. Only trackers that already exist on the token are touched
   // (nothing is created or deleted — the DM decides what is tracked).
-  // The tracker is the source of truth on bind and on open; while the
-  // tracker is open, edits on the token flow back into the sheet
-  // (clamped to local maxima; maxima are never taken from the token).
+  // The tracker is the source of truth on bind (live) and while it is
+  // open; on open it was asleep, so it adopts from the room/token
+  // instead of pushing its stale sheet over them (v447 — see
+  // adoptTokenOnOpen). While the tracker is open, edits on the token
+  // flow back into the sheet (clamped to local maxima; maxima are never
+  // taken from the token).
   // The sync does not depend on the roster opt-in — binding is its own
   // explicit act. (Owl Trackers itself need not be installed for this
   // to run: without it the writes are just data nobody renders.)
@@ -449,6 +452,64 @@ async function initObrSync(){
       applyTokenValues(values);
     }, 300);
   }
+  // v447: on open the tracker was asleep — the room/token were live.
+  // A sleeping tracker must TAKE the numbers from the roster (room) or
+  // the token, not push its stale sheet over them. Per value, the two
+  // that agree win: room == token -> adopt the token (the sheet is
+  // stale); room == sheet -> push the sheet (the token is stale);
+  // otherwise (or no room payload) -> adopt the token (it is live).
+  // Runs only on open (isInit); a live rebind still pushes the sheet.
+  async function adoptTokenOnOpen(){
+    if (!currentBinding || !currentBinding.tokenId) return;
+    // Let the background bridge land (its debounce is 300 ms) so the
+    // room reflects the token before we arbitrate.
+    await new Promise(r => setTimeout(r, 500));
+    let items;
+    try { items = await OBR.scene.items.getItems([currentBinding.tokenId]); } catch (e){ return; }
+    let token = (items || [])[0] || null;
+    if (!token){
+      try {
+        const all = await OBR.scene.items.getItems();
+        token = resolveToken(all);
+      } catch (e){ token = null; }
+      if (!token){ setObrTokenStatus('Токен: ' + ((currentBinding && currentBinding.tokenName) || '—') + ' — не найден на сцене'); return; }
+    }
+    const vals = otValuesFrom(token);
+    if (!Object.keys(vals).length){ await pushTokenNow(); return; } // no trackers — the push reports the state
+    let meta;
+    try { meta = await OBR.room.getMetadata(); } catch (e){ meta = null; }
+    const roomData = meta && meta[myKey()];
+    const sheet = sheetTokenValues();
+    const toAdopt = {};
+    let anyAdopt = false;
+    for (const k of ['hp', 'heat', 'pilotHp', 'overshield']){
+      if (typeof vals[k] !== 'number' || vals[k] === sheet[k]) continue;
+      const roomV = roomData && typeof roomData[k] === 'number' ? roomData[k] : undefined;
+      // Room == sheet -> the sheet is the published state, the token is
+      // stale: leave the sheet (the push below writes it to the token).
+      // Otherwise (room == token, room missing, or three-way) -> the
+      // token is live: adopt it.
+      if (roomV !== undefined && roomV === sheet[k]) continue;
+      toAdopt[k] = vals[k];
+      anyAdopt = true;
+    }
+    if (anyAdopt){
+      applyingToken = true;
+      try {
+        if (typeof toAdopt.hp === 'number') set('mech.hp', Math.max(0, Math.min(toAdopt.hp, get('mech.hpMax') || toAdopt.hp)));
+        if (typeof toAdopt.heat === 'number') set('mech.heat', Math.max(0, Math.min(toAdopt.heat, get('mech.heatMax') || toAdopt.heat)));
+        if (typeof toAdopt.pilotHp === 'number') set('pilot.hp', Math.max(0, Math.min(toAdopt.pilotHp, get('pilot.hpMax') || toAdopt.pilotHp)));
+        if (typeof toAdopt.overshield === 'number') set('mech.overshield', Math.max(0, toAdopt.overshield));
+        save(); renderCounters(); renderLists();
+        const otLabel = { hp: 'HP', heat: 'Heat', pilotHp: 'Pilot HP', overshield: 'Overshield' };
+        const otName = (currentBinding && currentBinding.tokenName) || '—';
+        setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(toAdopt).map(k => otLabel[k] + ' ' + toAdopt[k]).join(', '));
+      } finally { applyingToken = false; }
+    }
+    // Push the sheet for the values the token is stale on (room == sheet),
+    // and confirm the adopted ones (a no-op for those).
+    await pushTokenNow();
+  }
   // The binding changed (bound, unbound, or healed by the roster): start
   // or stop the token sync. On bind the tracker is the source of truth.
   async function onBindingMeta(metadata, isInit){
@@ -462,7 +523,11 @@ async function initObrSync(){
     if (!same || isInit){
       currentBinding = { tokenId: b.tokenId, tokenName: b.tokenName || '' };
       lastTokenValues = null;
-      await pushTokenNow();
+      if (isInit){
+        await adoptTokenOnOpen();
+      } else {
+        await pushTokenNow();
+      }
     }
   }
 
