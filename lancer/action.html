@@ -96,9 +96,15 @@ function renderRoster(metadata){
     return;
   }
   el.innerHTML = players.map(d => {
-    const name = esc(d.pilot || d.playerName || 'Пилот');
+    // v437: name line like the Drive file names — Name (callsign) — Mech.
+    const pilotName = String(d.pilot || '').trim();
+    const callsign = String(d.callsign || '').trim();
+    let pilot;
+    if (pilotName) pilot = (callsign && callsign !== pilotName) ? pilotName + ' (' + callsign + ')' : pilotName;
+    else pilot = callsign || d.playerName || 'Пилот';
+    const name = esc(pilot);
     const mech = esc(d.mech || '');
-    return '<div class="player"><div class="player-name">' + name + (mech ? ' <span>· ' + mech + '</span>' : '') + '</div>'
+    return '<div class="player"><div class="player-name">' + name + (mech ? ' <span>— ' + mech + '</span>' : '') + '</div>'
       + '<div class="row">' + pairStat('HP', d.hp, d.maxHp) + numStat('Overshield', d.overshield) + pairStat('Structure', d.structure, d.maxStructure) + pairStat('Pilot HP', d.pilotHp, d.pilotMaxHp) + '</div>'
       + '<div class="row">' + pairStat('Heat', d.heat, d.heatMax) + pairStat('Reactor Stress', d.stress, d.maxStress) + dzChip(d) + '</div>'
       + '<div class="row">' + numStat('Evasion', d.evasion, 'ev') + numStat('E-Def', d.edefense, 'edef') + numStat('Armor', d.armor, 'armor') + '</div>'

@@ -811,10 +811,6 @@
   dialog#profilesDlg::backdrop { background:rgba(0,0,0,.7); }
   dialog#driveResumeDlg { width:calc(100% - 24px); max-width:420px; border:1px solid var(--line); border-top:2px solid var(--hud-amber); background:var(--panel); color:var(--text); padding:16px; }
   dialog#driveResumeDlg::backdrop { background:rgba(0,0,0,.72); }
-  dialog#driveConflictDlg { width:calc(100% - 24px); max-width:420px; border:1px solid var(--line); border-top:2px solid var(--hud-amber); background:var(--panel); color:var(--text); padding:16px; }
-  dialog#driveConflictDlg::backdrop { background:rgba(0,0,0,.76); }
-  .drive-conflict-actions { display:grid; gap:8px; margin-top:16px; }
-  .drive-conflict-actions .btn { width:100%; }
   .drive-resume-actions { display:grid; gap:8px; margin-top:14px; }
   .drive-resume-actions .btn { width:100%; }
   .drive-resume-remove { margin-top:18px; padding-top:12px; border-top:1px solid var(--line); text-align:right; }
@@ -1295,14 +1291,6 @@
   </div>
   <div class="drive-resume-remove"><button class="btn danger" onclick="forgetDriveReminder()">Удалить запомненное подключение</button></div>
 </dialog>
-<dialog id="driveConflictDlg" oncancel="event.preventDefault()">
-  <h3 style="margin:0 0 8px">Профиль изменён в Google Drive</h3>
-  <p id="driveConflictMessage">Выберите, какую версию профиля оставить.</p>
-  <div class="drive-conflict-actions">
-    <button class="btn primary" onclick="resolveDriveConflict('local')">Использовать локальную</button>
-    <button class="btn" onclick="resolveDriveConflict('remote')">Загрузить из Drive</button>
-  </div>
-</dialog>
 <dialog id="profilesDlg" onclick="if(event.target===this)this.close()">
   <div class="row profile-dialog-head" style="margin-bottom:12px"><h3 style="margin:0">Профили пилота</h3><button class="btn danger profile-close" onclick="document.getElementById('profilesDlg').close()">✕</button></div>
   <div class="profile-actions"><button class="btn primary" id="driveAuthBtn" onclick="connectDrive()">Подключить Google Drive</button></div>
@@ -1333,7 +1321,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v436</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v437</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>
@@ -2052,7 +2040,6 @@ let driveAccessToken = null, driveFolderId = null, driveUploadQueue = Promise.re
 const driveSaveTimers=new Map(), pendingDriveSnapshots=new Map(), queuedDriveSnapshots=new Map(), driveSaveFirstQueuedAt=new Map();
 let drivePageIsHiding=false;
 const driveInFlightUploads=new Map();
-let driveConflictResolver=null;
 const driveLocalRevisionChains=new Map();
 let driveRemembered = localStorage.getItem(DRIVE_REMEMBER_KEY)==='1';
 let driveResumePromptShown = false;
@@ -2563,19 +2550,6 @@ async function downloadDriveProfileSnapshot(fileId){
   }
   throw new Error('Файл несколько раз менялся во время загрузки. Обновите список и попробуйте ещё раз.');
 }
-function askDriveConflict(snapshot,remoteMeta){
-  const dlg=document.getElementById('driveConflictDlg');
-  const msg=document.getElementById('driveConflictMessage');
-  if(!dlg||!msg) return Promise.reject(new Error('Не удалось открыть окно выбора версии профиля.'));
-  msg.textContent='«'+snapshot.name+'» изменён в Google Drive после последней синхронизации. «Использовать локальную» перезапишет файл в Drive; «Загрузить из Drive» заменит локальные данные этой версией.';
-  return new Promise(resolve=>{ driveConflictResolver=resolve; dlg.showModal(); });
-}
-function resolveDriveConflict(choice){
-  const dlg=document.getElementById('driveConflictDlg');
-  const resolve=driveConflictResolver; driveConflictResolver=null;
-  if(dlg?.open) dlg.close();
-  if(resolve) resolve(choice);
-}
 function updateProfileDriveRevision(snapshot,fileId,meta,data=snapshot.data){
   const p=profileCatalog.profiles.find(x=>x.id===snapshot.profileId&&x.driveFileId===fileId)||snapshot.profile;
   p.driveFileId=fileId;
@@ -2649,8 +2623,17 @@ async function performProfileUpload(snapshot){
             snapshot.baseDataHash=remoteHash;
             break;
           }
-          const choice=await askDriveConflict(snapshot,remoteMeta);
-          if(choice==='remote'){ await useRemoteConflictVersion(snapshot,fileId); return; }
+          // v437: no conflict prompt — last writer wins by modification time.
+          // Remote time is the Drive server's modifiedTime; local time is
+          // localModifiedAt floored at the last-seen remote time + 1ms, so
+          // a device whose clock runs behind cannot lose an edit made
+          // after the last sync. Tie goes to local — the sheet in front
+          // of the player. The losing remote version stays in Drive's
+          // revision history (30 days).
+          const remoteTime=Date.parse(remoteMeta.modifiedTime||'')||0;
+          const baseTime=Date.parse(snapshot.modifiedTime||'')||0;
+          const localTime=Math.max(Number(liveProfile.localModifiedAt)||0, baseTime+1);
+          if(localTime<remoteTime){ await useRemoteConflictVersion(snapshot,fileId); return; }
           const latest=await getDriveProfileMeta(fileId);
           if(!sameDriveRevision(latest,remoteMeta)){ remoteMeta=latest; continue; }
           break;

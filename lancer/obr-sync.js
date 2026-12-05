@@ -102,7 +102,7 @@ async function initObrSync(){
       overshield: get('mech.overshield') || 0,
       evasion: get('mech.evasion'), edefense: get('mech.edef'), armor: get('mech.armor'),
       statuses: [...(S.statuses || [])],
-      pilot: (S.pilot && S.pilot.name) || '', mech: (S.mech && S.mech.name) || '',
+      pilot: (S.pilot && S.pilot.name) || '', callsign: (S.pilot && S.pilot.callsign) || '', mech: (S.mech && S.mech.name) || '',
       playerName: myName, updatedAt: stamp(), updatedBy: me, writer: myWriter
     };
   }
