@@ -24,6 +24,8 @@
   /* v479: the drag handle stretches the full card height (the grip
   is centred vertically) so there is a tall grab target. */
   .drag-handle { flex:0 0 12px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; touch-action:none; }
+  /* v487: the handle highlights amber on hover, like the panel buttons. */
+  .drag-handle:hover { color:#ffb000; }
   /* v482: during a pointer-events drag the cursor is a steady
   "grabbing" everywhere (no native DnD cursor, so it never
   flickers to the red "no drop" circle). */
@@ -617,6 +619,10 @@ let renderGen = 0;
 let dropCommitted = false;
 let dragOrigKeys = null;
 let dragPointerId = null;
+// v487: the finished set at dragstart — a card crossing the divider
+// changes the finished set even when the player order does not
+// change, so the release must compare both, not just the order.
+let dragOrigFinished = null;
 const rosterNodes = (el) => [...el.querySelectorAll('.player, .divider')];
 const domKeys = (el) => [...el.querySelectorAll('.player')].map(c => c.getAttribute('data-key')).filter(Boolean);
 const domFinished = (el) => {
@@ -699,6 +705,7 @@ function endDrag(){
   dragPointerId = null;
   dropCommitted = false;
   dragOrigKeys = null;
+  dragOrigFinished = null;
   isDragging = false;
   lastTo = -1;
   // v484: the release only cleans up — no re-render here. The card
@@ -722,7 +729,16 @@ function finishDragPointer(e){
   const el = document.getElementById('roster');
   if (el && dragOrigKeys){
     const keys = domKeys(el);
-    if (keys.join(',') !== dragOrigKeys.join(',')){
+    // v487: a card crossing the divider changes the finished set
+    // even when the player order does not change (the .player order
+    // can stay identical while the card moves across the line) —
+    // so the release commits when EITHER the order or the finished
+    // set moved. Otherwise the crossing was silently dropped and
+    // the card snapped back on the next render.
+    const orderChanged = keys.join(',') !== dragOrigKeys.join(',');
+    const fin = curEnc.active ? domFinished(el) : [];
+    const finChanged = curEnc.active && fin.join(',') !== (dragOrigFinished || []).join(',');
+    if (orderChanged || finChanged){
       // v484: the order moved — write it, then catch up on any
       // remote update that arrived mid-drag AFTER the write lands,
       // so the re-render sees the new order, not the old one.
@@ -947,6 +963,7 @@ async function renderRoster(metadata){
       dragCard = card;
       dragPointerId = e.pointerId;
       dragOrigKeys = domKeys(el);
+      dragOrigFinished = domFinished(el);
       isDragging = true;
       lastTo = -1;
       try { h.setPointerCapture(e.pointerId); } catch (err){}
