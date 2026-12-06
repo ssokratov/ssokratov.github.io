@@ -19,6 +19,11 @@
   .avatar-ph { width:72px; height:72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
   .avatar-ph-static { cursor:default; }
   .avatar-del { width:72px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
+  .drag-handle { flex:0 0 12px; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; }
+  .drag-handle:active { cursor:grabbing; }
+  .player.dragging { opacity:.45; }
+  .player.drop-before { box-shadow:inset 0 2px 0 #ffb000; }
+  .player.drop-after { box-shadow:inset 0 -2px 0 #ffb000; }
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
@@ -112,6 +117,13 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 const MODAL_ID = 'lancer-tracker/modal';
 const OBR_META_PREFIX = 'lancer-tracker/p/';
 const BIND_PREFIX = 'lancer-tracker/bind/';
+// v477: initiative order — a shared array of character room keys in
+// activation order, stored in room metadata. Everyone can reorder
+// (players pick their own activation order in Lancer).
+const INIT_ORDER_KEY = 'lancer-tracker/initiative/order';
+// v477: while a drag is in progress, skip re-renders so a remote
+// update cannot yank the dragged card out from under the pointer.
+let isDragging = false;
 // v456: the GM role — fetched once on ready; defaults to PLAYER (fail
 // closed) so the bind/delete controls stay hidden until the role is
 // confirmed.
@@ -146,6 +158,10 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v477: the roster is also the initiative tracker — a ⋮⋮ handle on
+// the right of every card drags it into activation order (HTML5 DnD,
+// mouse; everyone can drag). The order lives in room metadata
+// (lancer-tracker/initiative/order) so all devices share it.
 // v475: unbinding is the GM-only × in the avatar's corner (a real
 // button, not a pseudo-element) — clicking the avatar itself selects
 // the bound token on the map (OBR.player.select, everyone).
@@ -355,14 +371,25 @@ function scheduleRosterRefresh(){
   }, 300);
 }
 async function renderRoster(metadata){
+  if (isDragging) return; // v477: never re-render mid-drag
   const el = document.getElementById('roster');
+  // v477: the shared initiative order (room metadata) — characters in
+  // it come first in that order, the rest append alphabetically.
+  const initOrder = Array.isArray(metadata && metadata[INIT_ORDER_KEY]) ? metadata[INIT_ORDER_KEY].filter(k => typeof k === 'string') : [];
   const players = Object.keys(metadata || {})
     .filter(k => k.startsWith(OBR_META_PREFIX))
     .map(k => ({ key: k, d: metadata[k] }))
     // v440: hidden stubs (visible === false) are skipped — the tracker
     // writes one when the roster toggle is off.
     .filter(({ d }) => d && typeof d === 'object' && d.visible !== false)
-    .sort((a, b) => String(a.d.pilot || a.d.playerName || '').localeCompare(String(b.d.pilot || b.d.playerName || '')));
+    .sort((a, b) => {
+      const ia = initOrder.indexOf(a.key);
+      const ib = initOrder.indexOf(b.key);
+      if (ia === -1 && ib === -1) return String(a.d.pilot || a.d.playerName || '').localeCompare(String(b.d.pilot || b.d.playerName || ''));
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
   if (!players.length){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
@@ -420,11 +447,13 @@ async function renderRoster(metadata){
       + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">' + (typeof d.evasion === 'number' ? d.evasion : '—') + '</span></div>'
       + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">' + (typeof d.edefense === 'number' ? d.edefense : '—') + '</span></div>'
       + '</div>';
-    return '<div class="player"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
+    return '<div class="player" data-key="' + esc(key) + '"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
       + grid
       + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
-      + '</div></div>'
+      + '</div>'
+      + '<div class="drag-handle" draggable="true" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+      + '</div>'
       + statusBadges(d)
       + '</div>';
   }).join('');
@@ -457,6 +486,64 @@ async function renderRoster(metadata){
       const rkey = btn.getAttribute('data-del');
       if (!rkey) return;
       OBR.room.setMetadata({ [rkey]: { visible: false } }).then(() => showMsg('Игрок убран из ростера.')).catch(() => {});
+    });
+  });
+  // v477: initiative drag-and-drop — the handle on the right reorders
+  // the card; everyone can drag (players pick their activation order
+  // in Lancer). HTML5 drag-and-drop (mouse); touch dragging is not
+  // supported. The new order is written to room metadata, so every
+  // device re-renders in the same order.
+  let dragKey = null;
+  el.querySelectorAll('.drag-handle').forEach(h => {
+    h.addEventListener('dragstart', (e) => {
+      const card = h.closest('.player');
+      if (!card) return;
+      dragKey = card.getAttribute('data-key');
+      if (!dragKey) return;
+      isDragging = true;
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', dragKey); } catch (err){}
+      try { e.dataTransfer.setDragImage(card, 20, 20); } catch (err){}
+      card.classList.add('dragging');
+    });
+    h.addEventListener('dragend', () => {
+      dragKey = null;
+      isDragging = false;
+      el.querySelectorAll('.player').forEach(c => c.classList.remove('dragging', 'drop-before', 'drop-after'));
+      // Catch up on any update that arrived mid-drag.
+      OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
+    });
+  });
+  el.querySelectorAll('.player').forEach(card => {
+    card.addEventListener('dragover', (e) => {
+      if (!dragKey) return;
+      if (card.getAttribute('data-key') === dragKey) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const r = card.getBoundingClientRect();
+      const before = (e.clientY - r.top) < r.height / 2;
+      card.classList.toggle('drop-before', before);
+      card.classList.toggle('drop-after', !before);
+    });
+    card.addEventListener('dragleave', () => {
+      card.classList.remove('drop-before', 'drop-after');
+    });
+    card.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const targetKey = card.getAttribute('data-key');
+      if (!dragKey || !targetKey || targetKey === dragKey) return;
+      const r = card.getBoundingClientRect();
+      const before = (e.clientY - r.top) < r.height / 2;
+      // The keys in current display order (DOM order).
+      const keys = [...el.querySelectorAll('.player')].map(c => c.getAttribute('data-key')).filter(Boolean);
+      const from = keys.indexOf(dragKey);
+      if (from === -1) return;
+      keys.splice(from, 1);
+      let to = keys.indexOf(targetKey);
+      if (to === -1) return;
+      if (!before) to += 1;
+      keys.splice(to, 0, dragKey);
+      OBR.room.setMetadata({ [INIT_ORDER_KEY]: keys }).catch(() => {});
     });
   });
   fitHeight();
