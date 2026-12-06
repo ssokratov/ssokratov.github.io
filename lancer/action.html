@@ -9,6 +9,8 @@
   #openBtn { display:block; width:100%; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin-top:8px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border-radius:8px; padding:5px 10px; margin-bottom:5px; }
+  /* v479: FLIP transition for the live-reorder drag. */
+  .player { transition:transform 180ms ease; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
   .avatar-col { flex:0 0 72px; display:flex; flex-direction:column; gap:4px; }
   .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; background:#171c24; }
@@ -19,11 +21,28 @@
   .avatar-ph { width:72px; height:72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
   .avatar-ph-static { cursor:default; }
   .avatar-del { width:72px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
-  .drag-handle { flex:0 0 12px; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; }
+  /* v479: the drag handle stretches the full card height (the grip
+  is centred vertically) so there is a tall grab target. */
+  .drag-handle { flex:0 0 12px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; }
   .drag-handle:active { cursor:grabbing; }
   .player.dragging { opacity:.45; }
-  .player.drop-before { box-shadow:inset 0 2px 0 #ffb000; }
-  .player.drop-after { box-shadow:inset 0 -2px 0 #ffb000; }
+  /* v479: the encounter panel — one short row at the top of the
+  roster: the state text (caps, English) on the left, the buttons on
+  the right. */
+  .enc-panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; margin-bottom:8px; border:1px solid #2c3542; border-radius:8px; background:#171c24; }
+  .enc-text { font:700 13px Roboto, sans-serif; letter-spacing:.5px; color:#e8ecf1; text-transform:uppercase; white-space:nowrap; }
+  .enc-btns { display:flex; gap:6px; align-items:center; }
+  .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; color:#e8ecf1; border:1px solid #2c3542; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
+  .enc-btn:hover { border-color:#ffb000; color:#ffb000; }
+  .enc-btn.enc-end.armed { width:auto; padding:0 10px; color:#ff6b6b; border-color:#ff6b6b; font-size:11px; white-space:nowrap; }
+  /* v479: the finished-turn divider — a horizontal line with the
+  label in it. It is a drop target (cards dropped on it go just below
+  the line); it is never draggable itself. */
+  .divider { display:flex; align-items:center; gap:8px; margin:8px 0; padding:6px 0; }
+  .divider::before, .divider::after { content:''; flex:1; height:1px; background:#2c3542; }
+  .divider-label { font:700 11px Roboto, sans-serif; letter-spacing:.5px; color:#9aa7b5; text-transform:uppercase; white-space:nowrap; }
+  .divider.drop-on::before, .divider.drop-on::after { background:#ffb000; }
+  .divider.drop-on .divider-label { color:#ffb000; }
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
@@ -61,6 +80,7 @@
 </style>
 </head>
 <body>
+<div id="encPanel"></div>
 <div id="roster"></div>
 <p id="msg" hidden></p>
 <button type="button" id="openBtn">Открыть трекер</button>
@@ -121,6 +141,104 @@ const BIND_PREFIX = 'lancer-tracker/bind/';
 // activation order, stored in room metadata. Everyone can reorder
 // (players pick their own activation order in Lancer).
 const INIT_ORDER_KEY = 'lancer-tracker/initiative/order';
+// v479: the encounter state — one room-metadata object. active: an
+// encounter is running; round: the current round (1-based); baseline:
+// the order remembered at encounter start (Save Order re-memorizes
+// it to the current order; a new round and the encounter end reset
+// the order to it); finished: the keys of the cards that already
+// acted this round (shown below the divider). Everyone can run the
+// encounter controls.
+const ENC_KEY = 'lancer-tracker/initiative/encounter';
+function encState(metadata){
+  const e = metadata && metadata[ENC_KEY];
+  if (!e || typeof e !== 'object') return { active:false, round:0, baseline:[], finished:[] };
+  return {
+    active: e.active === true,
+    round: typeof e.round === 'number' ? e.round : 0,
+    baseline: Array.isArray(e.baseline) ? e.baseline.filter(k => typeof k === 'string') : [],
+    finished: Array.isArray(e.finished) ? e.finished.filter(k => typeof k === 'string') : [],
+  };
+}
+// v479: the End Encounter two-step confirmation — local UI state
+// (not in metadata). First click arms the button (it turns into a
+// red END ENCOUNTER label); a second click within 5s confirms, and
+// the timer disarms it after 5s.
+let endArmed = false;
+let endArmTimer = null;
+function disarmEnd(){
+  endArmed = false;
+  if (endArmTimer){ clearTimeout(endArmTimer); endArmTimer = null; }
+}
+// v479: the encounter panel — one short row: the state text (caps,
+// English) on the left, the buttons on the right. Everyone can run
+// it (no GM guard). The End button arms on first click (red END
+// ENCOUNTER label, 5s to confirm) so it is not hit by accident
+// instead of Next Round.
+const ENC_ICON_PLAY = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+const ENC_ICON_SAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>';
+const ENC_ICON_STOP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';
+function renderEncPanel(enc, players){
+  const panel = document.getElementById('encPanel');
+  if (!panel) return;
+  const orderKeys = players.map(p => p.key);
+  if (!enc.active){
+    panel.innerHTML = '<div class="enc-panel"><span class="enc-text">NOT IN INITIATIVE</span><span class="enc-btns">'
+      + '<button type="button" class="enc-btn" data-enc="start" title="start encounter">' + ENC_ICON_PLAY + '</button>'
+      + '</span></div>';
+  } else {
+    const endBtn = endArmed
+      ? '<button type="button" class="enc-btn enc-end armed" data-enc="end" title="end encounter">END ENCOUNTER</button>'
+      : '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>';
+    panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
+      + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
+      + '<button type="button" class="enc-btn" data-enc="next" title="next round">&gt;&gt;</button>'
+      + endBtn
+      + '</span></div>';
+  }
+  panel.querySelectorAll('[data-enc]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const act = btn.getAttribute('data-enc');
+      if (act === 'start'){
+        // Remember the current order as the baseline; nobody acted yet.
+        OBR.room.setMetadata({
+          [INIT_ORDER_KEY]: orderKeys,
+          [ENC_KEY]: { active:true, round:1, baseline:orderKeys, finished:[] },
+        }).catch(() => {});
+      } else if (act === 'save'){
+        // Re-memorize the baseline to the current order.
+        OBR.room.setMetadata({
+          [INIT_ORDER_KEY]: orderKeys,
+          [ENC_KEY]: { active:true, round:enc.round, baseline:orderKeys, finished:enc.finished },
+        }).catch(() => {});
+      } else if (act === 'next'){
+        // A new round: the order resets to the remembered baseline and
+        // nobody acted yet. Any character missing from the baseline
+        // (joined mid-encounter) appends at the end, still pending.
+        disarmEnd();
+        OBR.room.setMetadata({
+          [INIT_ORDER_KEY]: [...enc.baseline],
+          [ENC_KEY]: { active:true, round:enc.round + 1, baseline:enc.baseline, finished:[] },
+        }).catch(() => {});
+      } else if (act === 'end'){
+        if (!endArmed){
+          endArmed = true;
+          btn.textContent = 'END ENCOUNTER';
+          btn.classList.add('armed');
+          endArmTimer = setTimeout(() => {
+            disarmEnd();
+            OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
+          }, 5000);
+        } else {
+          disarmEnd();
+          OBR.room.setMetadata({
+            [INIT_ORDER_KEY]: [...enc.baseline],
+            [ENC_KEY]: { active:false, round:0, baseline:[], finished:[] },
+          }).catch(() => {});
+        }
+      }
+    });
+  });
+}
 // v477: while a drag is in progress, skip re-renders so a remote
 // update cannot yank the dragged card out from under the pointer.
 let isDragging = false;
@@ -160,6 +278,10 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v479: the encounter panel on top of the roster (NOT IN INITIATIVE
+// / ROUND N, everyone can run it), the FINISHED THEIR TURN divider,
+// and live-reorder drag-and-drop with a FLIP transition (the amber
+// drop line is gone — the cards themselves move as you drag).
 // v478: the roster popover stays open when the tracker opens
 // windowed (the initiative must stay visible); it only closes for
 // fullscreen.
@@ -375,9 +497,101 @@ function scheduleRosterRefresh(){
     try { renderRoster(await OBR.room.getMetadata()); } catch (e){}
   }, 300);
 }
+// v479: live-reorder drag state (module level). The dragover/drop
+// listeners live on #roster, which persists across renders, so they
+// are attached once here — not in renderRoster, or they would pile
+// up. The dragstart/dragend listeners live on the handles (recreated
+// on every render) and only set/clear this state.
+let dragKey = null;
+let dragCard = null;
+let lastTo = -1;
+let curEnc = { active:false, round:0, baseline:[], finished:[] };
+const rosterNodes = (el) => [...el.querySelectorAll('.player, .divider')];
+const domKeys = (el) => [...el.querySelectorAll('.player')].map(c => c.getAttribute('data-key')).filter(Boolean);
+const domFinished = (el) => {
+  const nodes = rosterNodes(el);
+  const di = nodes.findIndex(n => n.classList.contains('divider'));
+  if (di === -1) return [];
+  return nodes.slice(di + 1).filter(n => n.classList.contains('player')).map(c => c.getAttribute('data-key')).filter(Boolean);
+};
+// FLIP: record every card's rect, move the nodes, then animate each
+// card from its old spot to its new one (transform 180ms in CSS).
+const snapshotRects = (el) => {
+  const m = new Map();
+  el.querySelectorAll('.player').forEach(c => m.set(c, c.getBoundingClientRect()));
+  return m;
+};
+const flipFrom = (el, oldRects) => {
+  el.querySelectorAll('.player').forEach(card => {
+    const old = oldRects.get(card);
+    if (!old) return;
+    const now = card.getBoundingClientRect();
+    const dy = old.top - now.top;
+    if (!dy) return;
+    card.style.transition = 'none';
+    card.style.transform = 'translateY(' + dy + 'px)';
+    void card.offsetHeight;
+    card.style.transition = '';
+    card.style.transform = '';
+  });
+};
+// The insertion index (into the nodes without the dragged card) for
+// the pointer Y. Dropping on the divider puts the card just below
+// the line (the index right after the divider).
+const insertionIndex = (el, clientY) => {
+  const nodes = rosterNodes(el).filter(n => n !== dragCard);
+  for (let i = 0; i < nodes.length; i++){
+    const n = nodes[i];
+    const r = n.getBoundingClientRect();
+    if (n.classList.contains('divider')){
+      if (clientY >= r.top - 6 && clientY <= r.bottom + 6) return i + 1;
+      if (clientY < r.top + r.height / 2) return i;
+    } else if (clientY < r.top + r.height / 2){
+      return i;
+    }
+  }
+  return nodes.length;
+};
+const isOverDivider = (el, clientY) => {
+  const divEl = el.querySelector('.divider');
+  if (!divEl) return false;
+  const r = divEl.getBoundingClientRect();
+  return clientY >= r.top - 6 && clientY <= r.bottom + 6;
+};
+// One dragover/drop pair on the roster container (covers cards, the
+// divider and the gaps between them) — the dragged card is moved
+// live in the DOM as the pointer moves.
+const rosterEl = document.getElementById('roster');
+if (rosterEl){
+  rosterEl.addEventListener('dragover', (e) => {
+    if (!dragKey || !dragCard) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const to = insertionIndex(rosterEl, e.clientY);
+    const divEl = rosterEl.querySelector('.divider');
+    if (divEl) divEl.classList.toggle('drop-on', isOverDivider(rosterEl, e.clientY));
+    if (to === lastTo) return;
+    lastTo = to;
+    const oldRects = snapshotRects(rosterEl);
+    const nodes = rosterNodes(rosterEl).filter(n => n !== dragCard);
+    if (to >= nodes.length) rosterEl.appendChild(dragCard);
+    else rosterEl.insertBefore(dragCard, nodes[to]);
+    flipFrom(rosterEl, oldRects);
+  });
+  rosterEl.addEventListener('drop', (e) => {
+    if (!dragKey || !dragCard) return;
+    e.preventDefault();
+    const keys = domKeys(rosterEl);
+    const update = { [INIT_ORDER_KEY]: keys };
+    if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(rosterEl) };
+    OBR.room.setMetadata(update).catch(() => {});
+  });
+}
 async function renderRoster(metadata){
   if (isDragging) return; // v477: never re-render mid-drag
   const el = document.getElementById('roster');
+  const enc = encState(metadata);
+  curEnc = enc; // v479: the live drag/drop handlers read this
   // v477: the shared initiative order (room metadata) — characters in
   // it come first in that order, the rest append alphabetically.
   const initOrder = Array.isArray(metadata && metadata[INIT_ORDER_KEY]) ? metadata[INIT_ORDER_KEY].filter(k => typeof k === 'string') : [];
@@ -395,12 +609,14 @@ async function renderRoster(metadata){
       if (ib === -1) return -1;
       return ia - ib;
     });
+  // v479: the encounter panel (always on top, even with no players).
+  renderEncPanel(enc, players);
   if (!players.length){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
   }
   if (!cachedItems) await refreshSceneItems();
-  el.innerHTML = players.map(({ key, d }) => {
+  const cardHtml = ({ key, d }) => {
     // v451: the name is the callsign only — the pilot and mech names
     // are dropped so the popover can be much narrower. Fall back to
     // the pilot name (then the player name) when there is no callsign.
@@ -461,7 +677,21 @@ async function renderRoster(metadata){
       + '</div>'
       + statusBadges(d)
       + '</div>';
-  }).join('');
+  };
+  // v479: while an encounter is active the roster is split by the
+  // divider — cards that already acted go below it. The split is by
+  // the finished set (not by position), so a character who joins
+  // mid-encounter lands above the line (not finished yet).
+  if (enc.active){
+    const fin = new Set(enc.finished);
+    const pending = players.filter(p => !fin.has(p.key));
+    const done = players.filter(p => fin.has(p.key));
+    el.innerHTML = pending.map(cardHtml).join('')
+      + '<div class="divider"><span class="divider-label">FINISHED THEIR TURN:</span></div>'
+      + done.map(cardHtml).join('');
+  } else {
+    el.innerHTML = players.map(cardHtml).join('');
+  }
   el.querySelectorAll('[data-bind]').forEach(btn => {
     btn.addEventListener('click', () => { const bkey = btn.getAttribute('data-bind'); if (bkey) bindSelectedToken(bkey); });
   });
@@ -493,62 +723,42 @@ async function renderRoster(metadata){
       OBR.room.setMetadata({ [rkey]: { visible: false } }).then(() => showMsg('Игрок убран из ростера.')).catch(() => {});
     });
   });
-  // v477: initiative drag-and-drop — the handle on the right reorders
-  // the card; everyone can drag (players pick their activation order
-  // in Lancer). HTML5 drag-and-drop (mouse); touch dragging is not
-  // supported. The new order is written to room metadata, so every
-  // device re-renders in the same order.
-  let dragKey = null;
+  // v479: the handle on the right reorders the card (live reorder +
+  // FLIP — see the module-level dragover/drop on #roster). Everyone
+  // can drag. HTML5 drag-and-drop (mouse); touch dragging is not
+  // supported. The default drag ghost is hidden (transparent 1x1)
+  // so the card in the list is the only visual.
   el.querySelectorAll('.drag-handle').forEach(h => {
     h.addEventListener('dragstart', (e) => {
       const card = h.closest('.player');
       if (!card) return;
       dragKey = card.getAttribute('data-key');
       if (!dragKey) return;
+      dragCard = card;
       isDragging = true;
+      lastTo = -1;
       e.dataTransfer.effectAllowed = 'move';
       try { e.dataTransfer.setData('text/plain', dragKey); } catch (err){}
-      try { e.dataTransfer.setDragImage(card, 20, 20); } catch (err){}
+      try {
+        const ghost = new Image();
+        ghost.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+        e.dataTransfer.setDragImage(ghost, 0, 0);
+      } catch (err){}
       card.classList.add('dragging');
     });
     h.addEventListener('dragend', () => {
       dragKey = null;
+      dragCard = null;
       isDragging = false;
-      el.querySelectorAll('.player').forEach(c => c.classList.remove('dragging', 'drop-before', 'drop-after'));
+      lastTo = -1;
+      el.querySelectorAll('.player').forEach(c => {
+        c.classList.remove('dragging');
+        c.style.transform = '';
+        c.style.transition = '';
+      });
+      el.querySelectorAll('.divider').forEach(d => d.classList.remove('drop-on'));
       // Catch up on any update that arrived mid-drag.
       OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
-    });
-  });
-  el.querySelectorAll('.player').forEach(card => {
-    card.addEventListener('dragover', (e) => {
-      if (!dragKey) return;
-      if (card.getAttribute('data-key') === dragKey) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      const r = card.getBoundingClientRect();
-      const before = (e.clientY - r.top) < r.height / 2;
-      card.classList.toggle('drop-before', before);
-      card.classList.toggle('drop-after', !before);
-    });
-    card.addEventListener('dragleave', () => {
-      card.classList.remove('drop-before', 'drop-after');
-    });
-    card.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const targetKey = card.getAttribute('data-key');
-      if (!dragKey || !targetKey || targetKey === dragKey) return;
-      const r = card.getBoundingClientRect();
-      const before = (e.clientY - r.top) < r.height / 2;
-      // The keys in current display order (DOM order).
-      const keys = [...el.querySelectorAll('.player')].map(c => c.getAttribute('data-key')).filter(Boolean);
-      const from = keys.indexOf(dragKey);
-      if (from === -1) return;
-      keys.splice(from, 1);
-      let to = keys.indexOf(targetKey);
-      if (to === -1) return;
-      if (!before) to += 1;
-      keys.splice(to, 0, dragKey);
-      OBR.room.setMetadata({ [INIT_ORDER_KEY]: keys }).catch(() => {});
     });
   });
   fitHeight();
