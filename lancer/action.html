@@ -34,6 +34,12 @@
   /* v479: FLIP transition for the live-reorder drag. */
   .player { transition:transform 360ms ease; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
+  /* v511: token cards are one line (24px) next to a 28px avatar —
+  with flex-start the name sat at the top, not centered with the
+  avatar. Tokens center the row; character cards stay flex-start
+  (their info is two lines, and the GM delete button under the
+  avatar must not push the name down). */
+  .player.is-token .player-main { align-items:center; }
   /* v503: the avatar is sized for two lines of content (name +
   stats/statuses) — 44px, down from 72px. The ASSIGN placeholder
   keeps its 8px font but with tighter padding so the text still
