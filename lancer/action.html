@@ -141,7 +141,7 @@
   (hidden on the map). A value of 2 or less draws red (.st-low);
   heat at half of capacity or more shimmers with the Danger Zone
   colors (.dz, dzGlow). */
-  .stat-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:5px; }
+  .stat-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:5px; }
   .st { font-size:13px; font-weight:700; white-space:nowrap; }
   /* v506: white SVG icons (currentColor) instead of the colored
   emojis — the card had too many colors. The icon follows the
@@ -149,7 +149,7 @@
   heat is hot. */
   .st-ico { width:13px; height:13px; vertical-align:middle; transform:translateY(-1px); margin-left:3px; }
   .st-low { color:#ff6b6b; }
-  .st-sep { color:#6b7a8d; font-size:13px; font-weight:700; }
+  .st-sep { color:#6b7a8d; font-size:13px; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
   .badge { border:1px solid; border-radius:50%; width:18px; height:18px; box-sizing:border-box; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:10px; white-space:nowrap; }
