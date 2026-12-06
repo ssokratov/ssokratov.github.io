@@ -304,9 +304,13 @@ async function initObrSync(){
   // a tracker opened later pulls the fresh numbers instead of pushing
   // the old sheet over the token.
   const OT_KEY = 'com.owl-trackers/trackers';
-  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield' };
+  // v503: Evasion and E-Def join the trackers (they left the roster,
+  // but the numbers still need to live somewhere). The names are the
+  // roster labels — "Evasion" and "E-Def" (plus "E-Defense" as an
+  // alias, in case one was created by hand under the long name).
+  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield', 'evasion': 'evasion', 'e-def': 'edefense', 'e-defense': 'edefense' };
   let currentBinding = null; // {tokenId, tokenName} of my character's token
-  let lastTokenValues = null; // the four values as last written/read on the token
+  let lastTokenValues = null; // the values as last written/read on the token
   let applyingToken = false; // applying token values — suppress the token echo push
   let tokenTimer = null;
   let sceneTimer = null;
@@ -589,7 +593,11 @@ async function initObrSync(){
     return {
       hp: Math.max(0, Math.floor(get('mech.hp') || 0)),
       heat: Math.max(0, Math.floor(get('mech.heat') || 0)),
-      overshield: Math.max(0, Math.floor(get('mech.overshield') || 0))
+      overshield: Math.max(0, Math.floor(get('mech.overshield') || 0)),
+      // v503: Evasion and E-Def are derived stats (frame + systems),
+      // pushed one way only — the token never writes them back.
+      evasion: Math.max(0, Math.floor(get('mech.evasion') || 0)),
+      edefense: Math.max(0, Math.floor(get('mech.edef') || 0))
     };
   }
   // Read the three named trackers off a token item (only the ones that
@@ -642,21 +650,26 @@ async function initObrSync(){
     tokenTimer = setTimeout(pushTokenNow, 300);
   }
   // v451: the tracker OWNS the Owl Trackers format on the bound token.
-  // Push the sheet's HP / Heat / Overshield, creating any missing
-  // tracker in our format (HP and Heat as value-max bars, Overshield
-  // as a counter — the extension's own createBar/createCounter shapes,
-  // with its id (Date.now()-random)) and deleting every other tracker
-  // on the token (Armor, Evasion, Pilot HP, ...). v453: the colors are
-  // fixed too — HP emerald (6), Heat orange (3), Overshield blue (8),
-  // the Owl Trackers palette indices; existing trackers are recolored
-  // on every push. v454: the trackers are always ordered HP, Heat,
-  // Overshield (the menu renders the array in order). v455: Overshield
-  // is back — instead of deleting its tracker at 0, the tracker stays
-  // and only its map display turns off (showOnMap false at 0, true
-  // above 0); HP and Heat always show on the map. Runs on bind, on
-  // open/resume (via the adopt) and on every local change (debounced)
-  // — so a new-scene token gets its trackers at once, and the DM never
-  // needs Insert Default.
+  // Push the sheet's HP / Heat / Overshield / Evasion / E-Def,
+  // creating any missing tracker in our format (HP and Heat as
+  // value-max bars, Overshield as a counter, Evasion and E-Def as
+  // plain values — the extension's own createBar/createCounter
+  // shapes, with its id (Date.now()-random)) and deleting every
+  // other tracker on the token (Armor, Pilot HP, ...). v453: the
+  // colors are fixed too — HP emerald (6), Heat orange (3),
+  // Overshield blue (8), Evasion cyan (7), E-Def pink (1), the Owl
+  // Trackers palette indices; existing trackers are recolored on
+  // every push. v454: the trackers are always ordered HP, Heat,
+  // Overshield, Evasion, E-Def (the menu renders the array in
+  // order). v455: Overshield is back — instead of deleting its
+  // tracker at 0, the tracker stays and only its map display turns
+  // off (showOnMap false at 0, true above 0); HP and Heat always
+  // show on the map. v503: Evasion and E-Def NEVER show on the map
+  // (showOnMap false always) — they are reference numbers in the
+  // menu, not map clutter. Runs on bind, on open/resume (via the
+  // adopt) and on every local change (debounced) — so a new-scene
+  // token gets its trackers at once, and the DM never needs Insert
+  // Default.
   async function pushTokenNow(){
     if (applyingToken) return;
     if (!currentBinding || !currentBinding.tokenId) return;
@@ -675,7 +688,7 @@ async function initObrSync(){
     const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : [];
     const vals = sheetTokenValues();
     const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax') };
-    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
+    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', evasion: 'Evasion', edefense: 'E-Def' };
     // v453/v454/v455: fixed colors — the Owl Trackers palette is a
     // number 0-8 (colorHelpers.tsx: 0 fuchsia, 1 pink, 2 red, 3 orange,
     // 4 yellow, 5 lime, 6 emerald, 7 cyan, 8 blue). HP emerald, Heat
@@ -685,8 +698,12 @@ async function initObrSync(){
     // but the palette yellow is a muddy olive in both themes
     // (dark rgb(131,110,52), light rgb(197,173,120) — index.css) and
     // there is no bright yellow in the nine; orange (3) is the
-    // cleanest warm color available.
-    const OT_COLOR = { hp: 6, heat: 3, overshield: 8 };
+    // cleanest warm color available. v503: Evasion cyan (7), E-Def
+    // pink (1) — both distinct from the three map bars.
+    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, evasion: 7, edefense: 1 };
+    // v503: Evasion and E-Def never show on the map — they are
+    // reference numbers in the menu only.
+    const otShowOnMap = (k) => (k === 'evasion' || k === 'edefense') ? false : (k === 'overshield' ? vals.overshield > 0 : true);
     // The extension's own id formula (trackerHelpersBasic.ts):
     // id is Date.now()-random.
     const otCreateId = () => Date.now() + '-' + Math.floor(Math.random() * 10000);
@@ -707,28 +724,32 @@ async function initObrSync(){
       if (t.variant !== 'value' && t.variant !== 'value-max' && t.variant !== 'counter'){ deleted.push(otLabel[k] + ' (чекбокс)'); continue; } // a checkbox named "HP" is a misconfiguration — drop it
       // v455: Overshield stays — its map display turns off at 0
       // (showOnMap), instead of deleting the tracker (v454).
-      const nv = { ...t, value: vals[k], color: OT_COLOR[k], showOnMap: k === 'overshield' ? vals.overshield > 0 : true };
+      // v503: Evasion and E-Def never show on the map at all.
+      const nv = { ...t, value: vals[k], color: OT_COLOR[k], showOnMap: otShowOnMap(k) };
       // Overshield has no maximum in the tracker — never touch max.
       if (t.variant === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.max = maxima[k];
       if (nv.value !== t.value || nv.max !== t.max || nv.color !== t.color || nv.showOnMap !== t.showOnMap) valueChanged = true;
       kept[k] = nv;
       oldOrder.push(k);
     }
-    // v454: the trackers are always ordered HP, Heat, Overshield — the
-    // extension menu renders the array in order, so this puts HP first.
+    // v454: the trackers are always ordered HP, Heat, Overshield,
+    // Evasion, E-Def — the extension menu renders the array in
+    // order, so this puts HP first.
     const next = [];
-    for (const k of ['hp', 'heat', 'overshield']){
+    for (const k of ['hp', 'heat', 'overshield', 'evasion', 'edefense']){
       if (kept[k]){ next.push(kept[k]); continue; }
       // Missing — create it in our format (Overshield too, even at 0 —
       // v455: it stays, with its map display off until it is above 0).
-      const variant = k === 'overshield' ? 'counter' : 'value-max';
+      // v503: Evasion and E-Def are plain values (no max, no map
+      // display) — they are reference numbers, not bars.
+      const variant = k === 'overshield' ? 'counter' : (k === 'evasion' || k === 'edefense' ? 'value' : 'value-max');
       const nt = {
         id: otCreateId(),
         variant: variant,
         color: OT_COLOR[k],
         name: otLabel[k],
         value: vals[k],
-        showOnMap: k === 'overshield' ? vals.overshield > 0 : true,
+        showOnMap: otShowOnMap(k),
       };
       if (variant === 'value-max' && typeof maxima[k] === 'number') nt.max = maxima[k];
       if (variant === 'counter') nt.inlineMath = false;

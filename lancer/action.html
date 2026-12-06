@@ -34,15 +34,19 @@
   /* v479: FLIP transition for the live-reorder drag. */
   .player { transition:transform 360ms ease; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
-  .avatar-col { flex:0 0 72px; display:flex; flex-direction:column; gap:4px; }
-  .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; }
-  .avatar-btn { width:72px; height:72px; padding:0; border:0; background:none; cursor:pointer; border-radius:8px; }
+  /* v503: the avatar is sized for two lines of content (name +
+  stats/statuses) — 44px, down from 72px. The ASSIGN placeholder
+  keeps its 8px font but with tighter padding so the text still
+  fits in three lines; the unbind × shrinks to 14px. */
+  .avatar-col { flex:0 0 44px; display:flex; flex-direction:column; gap:4px; }
+  .avatar { width:44px; height:44px; border-radius:8px; object-fit:cover; }
+  .avatar-btn { width:44px; height:44px; padding:0; border:0; background:none; cursor:pointer; border-radius:8px; }
   .avatar-btn .avatar { display:block; }
-  .avatar-wrap { position:relative; width:72px; height:72px; }
-  .avatar-unbind { position:absolute; top:2px; right:2px; width:16px; height:16px; padding:0; border:0; border-radius:50%; background:rgba(0,0,0,.65); color:#e8ecf1; font:700 10px/16px Roboto, sans-serif; text-align:center; cursor:pointer; }
-  .avatar-ph { width:72px; height:72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
+  .avatar-wrap { position:relative; width:44px; height:44px; }
+  .avatar-unbind { position:absolute; top:2px; right:2px; width:14px; height:14px; padding:0; border:0; border-radius:50%; background:rgba(0,0,0,.65); color:#e8ecf1; font:700 9px/14px Roboto, sans-serif; text-align:center; cursor:pointer; }
+  .avatar-ph { width:44px; height:44px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:2px; box-sizing:border-box; }
   .avatar-ph-static { cursor:default; }
-  .avatar-del { width:72px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
+  .avatar-del { width:44px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
   /* v479: the drag handle stretches the full card height (the grip
   is centred vertically) so there is a tall grab target. */
   .drag-handle { flex:0 0 12px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; touch-action:none; }
@@ -118,36 +122,25 @@
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
-  .row { display:flex; flex-wrap:wrap; align-items:baseline; margin-bottom:2px; }
-  .row:last-child { margin-bottom:0; margin-top:-4px; }
-  .stat { white-space:nowrap; }
-  .stat b { color:#e8ecf1; font-size:13px; }
-  .stat span { color:#9aa7b5; font-size:11px; margin-right:4px; }
-  .stat .max { margin-right:0; }
-  .dot { color:#9aa7b5; margin:0 6px; }
-  /* v459: the stats are two rows, one per stat — HP | current/max |
-  shields (Structure), Heat | current/max | nuclear (Reactor Stress).
-  The words Structure and Reactor Stress are gone; the icons alone
-  carry them. The three columns line up like a table. */
-  .stat-grid { display:grid; grid-template-columns:auto auto 1fr; gap:2px 10px; align-items:center; row-gap:0px; column-gap:5px; }
-  .sg-label { color:#9aa7b5; font-size:11px; }
-  .sg-value { font-size:13px; font-weight:700; text-align:right; }
-  .sg-value.hp { color:#51cf66; }
-  .sg-value.heat { color:#f08c00; }
-  .sg-max { color:#9aa7b5; font-weight:400; }
-  .sg-icons { font-size:13px; letter-spacing:1px; line-height:1.4; white-space:nowrap; }
-  /* v471: the third row of the stat grid — Evasion spans columns 1-2
-  as one flex item (space-between: label left, value right, under the
-  Heat digits). Evasion is NOT a grid cell in column 1, so column 1
-  stays sized by Heat and the table does not get wider. E-Def sits in
-  column 3, right under the icons. */
-  .sg-ev { grid-column:1 / 3; display:flex; justify-content:space-between; align-items:baseline; flex-wrap:balance; align-content:revert-layer; }
-  .sg-ed { display:flex; gap:4px; align-items:baseline; padding-left:2px; }
+  /* v503: one stats/statuses line under the name — Structure and
+  Stress as "4 🛡️" / "2 ☢️" (characters only) plus the status tags.
+  It wraps when there are many statuses (a 3rd line is fine). The
+  stat-grid (HP / Heat / Evasion / E-Def) is gone — HP and Heat live
+  in Owl Trackers now, Evasion and E-Def too (hidden on the map). */
+  .stat-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:2px; }
+  .st { font-size:13px; font-weight:700; white-space:nowrap; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
-  .badges { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
-  .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
-  .badge-ico { width:16px; height:16px; vertical-align:middle; margin-right:4px; transform:translateY(-1px); }
+  .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 6px; font-size:12px; white-space:nowrap; }
+  /* v503: shortened tags — icon only, or the first letter when the
+  status has no icon. The full name is always in the DOM but hidden
+  until the card is selected, so it appears instantly with the
+  highlight (no re-render wait). */
+  .badge-ico { width:16px; height:16px; vertical-align:middle; transform:translateY(-1px); }
+  .badge-name { display:none; }
+  .player.selected .badge-name { display:inline; }
+  .player.selected .badge-ico { margin-right:4px; }
+  .player.selected .badge-letter { display:none; }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
 </head>
@@ -356,9 +349,11 @@ const ENC_ICON_SAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="cur
 // not the ">>" text.
 const ENC_ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>';
 const ENC_ICON_STOP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';
-// v502: the list icon for the OPEN TRACKER button — three lines with
-// dots, stroke-based like a list.
-const ENC_ICON_LIST = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>';
+// v503: the clipboard icon for the OPEN TRACKER button — the user
+// sent a screenshot of the clipboard he meant (outline + clip on
+// top + three lines inside, the bottom one shorter), not the plain
+// three-line list.
+const ENC_ICON_LIST = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h6"/><path d="M9 19h4"/></svg>';
 function renderEncPanel(enc, entries){
   const panel = document.getElementById('encPanel');
   if (!panel) return;
@@ -566,10 +561,6 @@ function fitHeight(){
 }
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
-function numStat(label, value, cls){
-  const v = (typeof value === 'number') ? String(value) : '—';
-  return '<span class="stat"><span>' + label + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>';
-}
 // Status badge colors mirror STATUS_INFO in index.html; unknown statuses
 // fall back to amber.
 const STATUS_COLORS = {
@@ -628,10 +619,16 @@ const STATUS_GLYPH = {
 };
 // v490: badges from a plain list of status names — shared by the
 // character cards (which read d.statuses) and the token cards (which
-// read the map markers, tokenStatusesFor).
+// read the map markers, tokenStatusesFor). v503: returns the badge
+// spans only (no wrapping div) — the caller puts them in the
+// stat-line with the stats. Shortened: icon only, or the first
+// letter when the status has no icon (Danger Zone / Down and Out /
+// Burn). The full name is always in the DOM (hidden by CSS) and
+// appears when the card is selected — so it shows instantly with
+// the highlight, no re-render wait. Hover still shows the tooltip.
 function statusBadgesFor(list){
   if (!list.length) return '';
-  return '<div class="badges">' + list.map(s => {
+  return list.map(s => {
     const info = STATUS_RU[s];
     const tip = info ? esc(info.ru + ': ' + info.d) : '';
     const title = tip ? ' title="' + tip + '"' : '';
@@ -642,18 +639,19 @@ function statusBadgesFor(list){
     // map matches the roster entry, and hovering explains what the
     // status does.
     const ico = STATUS_GLYPH[s] || '';
+    // v503: no icon — the shortened tag shows the first letter.
+    const letter = ico ? '' : '<span class="badge-letter">' + esc(String(s).charAt(0)) + '</span>';
     // v451: Danger Zone is a tag at the bottom after all — but it
     // keeps shimmering (dzGlow) instead of a plain colored border.
-    if (s === 'Danger Zone') return '<span class="badge dz"' + title + '>' + ico + esc(s) + '</span>';
+    if (s === 'Danger Zone') return '<span class="badge dz"' + title + '>' + ico + letter + '<span class="badge-name">' + esc(s) + '</span></span>';
     const c = STATUS_COLORS[s] || '#ffb000';
-    return '<span class="badge" style="color:' + c + ';border-color:' + c + '"' + title + '>' + ico + esc(s) + '</span>';
-  }).join('') + '</div>';
+    return '<span class="badge" style="color:' + c + ';border-color:' + c + '"' + title + '>' + ico + letter + '<span class="badge-name">' + esc(s) + '</span></span>';
+  }).join('');
 }
 function statusBadges(d){
   const list = Array.isArray(d.statuses) ? d.statuses : [];
   return statusBadgesFor(list);
 }
-function row(items){ return '<div class="row">' + items.filter(Boolean).join('<span class="dot">·</span>') + '</div>'; }
 
 // v441: one roster card per CHARACTER — the binding is per character too.
 // The payload carries charKey (the suffix); old payloads without it fall
@@ -1104,6 +1102,9 @@ async function renderRoster(metadata){
     // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
     // Evasion 8, E-Def 8) and the name is red. The × on the avatar
     // removes the whole token card (no separate delete button).
+    // v503: tokens show NO stats at all — just the name and the
+    // status tags (if any) in the same line. HP / Heat / Evasion /
+    // E-Def live in Owl Trackers now.
     if (entry.kind === 'token'){
       const t = entry.t;
       const isGM = myRole === 'GM';
@@ -1113,22 +1114,17 @@ async function renderRoster(metadata){
           ? '<div class="avatar-wrap"><button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button><button type="button" class="avatar-unbind" data-untoken="' + esc(t.id) + '" title="Убрать токен из инициативы">✕</button></div>'
           : '<button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button>')
         : '<div class="avatar-ph avatar-ph-static">Нет токена</div>';
-      const grid = '<div class="stat-grid">'
-        + '<div class="sg-label">HP</div><div class="sg-value hp">10<span class="sg-max">/12</span></div><div class="sg-icons">🛡️</div>'
-        + '<div class="sg-label">Heat</div><div class="sg-value heat">0<span class="sg-max">/8</span></div><div class="sg-icons">☢️</div>'
-        + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">8</span></div>'
-        + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">8</span></div>'
-        + '</div>';
+      const badges = statusBadgesFor(tokenStatusesFor(t.id));
+      const statLine = badges ? '<div class="stat-line">' + badges + '</div>' : '';
       return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '" data-select-token="' + esc(t.id) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
         + '<div class="player-info"><div class="player-name">' + esc(tokenDisplayName(t)) + '</div>'
-        + grid
+        + statLine
         + '</div>'
         + '<div class="card-right">'
         + activateBtn(entry.key)
         + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
         + '</div>'
         + '</div>'
-        + statusBadgesFor(tokenStatusesFor(t.id))
         + '</div>';
     }
     const { key, d } = entry;
@@ -1173,37 +1169,30 @@ async function renderRoster(metadata){
     // card the GM must unbind the token first (click the × on the
     // avatar), and the delete button appears under the ASSIGN placeholder.
     const delBtn = (isGM && !found) ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
-    // v471: the stats are three rows now — HP | current/max |
-    // shields (Structure), Heat | current/max | nuclear (Reactor
-    // Stress), then Evasion | E-Def as the third row. Evasion spans
-    // columns 1-2 as one flex item (space-between: label left, value
-    // right, under the Heat digits) — it is NOT a grid cell in column
-    // 1, so column 1 stays sized by Heat and the table does not get
-    // wider. E-Def starts in column 3, right under the icons. The
-    // words Structure and Reactor Stress are gone; the icons alone
-    // carry them. The three columns line up like a table.
-    const icons = (ico, n) => (typeof n === 'number' && n > 0) ? ico.repeat(Math.min(n, 20)) : '';
-    const curMax = (cur, max) => (typeof cur === 'number' ? String(cur) : '—') + '<span class="sg-max">' + (typeof max === 'number' ? '/' + max : '') + '</span>';
-    const grid = '<div class="stat-grid">'
-      + '<div class="sg-label">HP</div><div class="sg-value hp">' + curMax(d.hp, d.maxHp) + '</div><div class="sg-icons">' + icons('🛡️', d.structure) + '</div>'
-      + '<div class="sg-label">Heat</div><div class="sg-value heat">' + curMax(d.heat, d.heatMax) + '</div><div class="sg-icons">' + icons('☢️', d.stress) + '</div>'
-      + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">' + (typeof d.evasion === 'number' ? d.evasion : '—') + '</span></div>'
-      + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">' + (typeof d.edefense === 'number' ? d.edefense : '—') + '</span></div>'
+    // v503: one stats/statuses line — Structure and Stress as
+    // "4 🛡️" / "2 ☢️" plus the status tags. HP, Heat, Evasion and
+    // E-Def are gone from the roster (they live in Owl Trackers now);
+    // Overshield is gone from the roster too (its blue counter stays
+    // on the map via Owl Trackers). Normally the card is two lines:
+    // the name and this line; many statuses wrap to a third line.
+    const numOrDash = (n) => (typeof n === 'number' ? String(n) : '—');
+    const statLine = '<div class="stat-line">'
+      + '<span class="st">' + numOrDash(d.structure) + ' 🛡️</span>'
+      + '<span class="st">' + numOrDash(d.stress) + ' ☢️</span>'
+      + statusBadges(d)
       + '</div>';
     // v489: a character card is selected when its bound token is
     // selected on the map — same yellow highlight as a token card.
     const isSel = !!(found && found.tokenId && selectedIds.has(found.tokenId));
     return '<div class="player' + (isSel ? ' selected' : '') + '" data-key="' + esc(key) + '"' + (found && found.tokenId ? ' data-select-token="' + esc(found.tokenId) + '"' : '') + '><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
-      + grid
-      + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
+      + statLine
       + '</div>'
       + '<div class="card-right">'
       + activateBtn(key)
       + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
       + '</div>'
       + '</div>'
-      + statusBadges(d)
       + '</div>';
   };
   // v479: while an encounter is active the roster is split by the
