@@ -131,7 +131,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v471: Evasion is left-aligned and its value is right-aligned via
+// v472: the GM's delete button only shows when no token is bound — to
+// delete a card the GM must unbind the token first (click the avatar),
+// then the button appears under the ASSIGN placeholder. v471: Evasion
 // space-between on the spanning cell — Evasion is NOT a grid cell in
 // column 1, so the table does not get wider (column 1 stays sized by
 // Heat). This supersedes v469. v470: the user's DevTools tweaks — stat
@@ -365,9 +367,12 @@ async function renderRoster(metadata){
       : (isGM
         ? '<button type="button" class="avatar-ph" data-bind="' + esc(bkey) + '">ASSIGN SELECTED TOKEN</button>'
         : '<div class="avatar-ph avatar-ph-static">Нет токена</div>');
-    // v456: the GM's delete button sits under the avatar — it hides the
+    // v472: the GM's delete button sits under the avatar — it hides the
     // card (an absent player) by writing a hidden stub to the room key.
-    const delBtn = isGM ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
+    // It only shows when no token is bound (found is null): to delete a
+    // card the GM must unbind the token first (click the avatar), and
+    // the delete button appears under the ASSIGN placeholder.
+    const delBtn = (isGM && !found) ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
     // v471: the stats are three rows now — HP | current/max |
     // shields (Structure), Heat | current/max | nuclear (Reactor
     // Stress), then Evasion | E-Def as the third row. Evasion spans
