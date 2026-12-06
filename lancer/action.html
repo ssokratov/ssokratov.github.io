@@ -876,9 +876,13 @@ const domFinished = (el) => {
   return nodes.slice(di + 1).filter(n => n.classList.contains('player')).map(c => c.getAttribute('data-key')).filter(Boolean);
 };
 // FLIP: record every card's (and the divider's) rect, move the
-// nodes, then animate each from its old spot to its new one
-// (transform 360ms in CSS). v480: the divider animates too, so it
-// slides up/down with the cards instead of jumping.
+// nodes, then animate each from its old spot to its new one.
+// v512: the live drag animates at 180ms — the shared CSS 360ms
+// felt sluggish while dragging (it re-fires at every card crossing
+// and the cards chase the pointer), while a re-render FLIP is one
+// clean slide where 360ms feels right. flipKeyed (re-render) keeps
+// the CSS 360ms; endDrag clears this inline transition when the
+// drag ends, so nothing leaks past the drag.
 const snapshotRects = (el) => {
   const m = new Map();
   el.querySelectorAll('.player, .divider').forEach(c => m.set(c, c.getBoundingClientRect()));
@@ -894,7 +898,7 @@ const flipFrom = (el, oldRects) => {
     card.style.transition = 'none';
     card.style.transform = 'translateY(' + dy + 'px)';
     void card.offsetHeight;
-    card.style.transition = '';
+    card.style.transition = 'transform 180ms ease';
     card.style.transform = '';
   });
 };
