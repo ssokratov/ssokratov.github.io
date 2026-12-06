@@ -63,6 +63,13 @@
      is easy to tap and unmistakable. */
   .activate-btn { flex:0 0 28px; align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
   .activate-btn:hover { color:#ffb000; }
+  /* v499: the encounter panel is sticky — it stays on screen while
+     the roster scrolls. It needs a solid background and a bottom
+     border, or the cards would show through it as they slide under.
+     (v480 made it flat on purpose, but a sticky header cannot be
+     transparent.) The border also stops the inner panel's bottom
+     margin from collapsing out, so the background covers the gap. */
+  #encPanel { position:sticky; top:0; z-index:10; background:#171c24; border-bottom:1px solid #2c3542; }
   /* v479: the encounter panel — one short row at the top of the
   roster: the state text (caps, English) on the left, the buttons on
   the right. v480: flat — no background, no border, like the roster
