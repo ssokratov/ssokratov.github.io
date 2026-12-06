@@ -6,6 +6,21 @@
 <title>Lancer Tracker — Owlbear</title>
 <style>
   body { margin:0; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; box-sizing:border-box; }
+  /* v497: a thin rounded scrollbar, copied from Pretty Sordid
+     Initiative's index.css — the browser default is a thick light
+     bar that looks out of place on the dark popover. PSI excludes
+     html/body (their list is an inner scroll container), but the
+     popover scrolls on <body>, so body is styled too. Firefox gets
+     the matching thin scrollbar via scrollbar-width/color. */
+  ::-webkit-scrollbar { background-color:transparent; border-radius:100px; }
+  ::-webkit-scrollbar:vertical { width:10px; }
+  ::-webkit-scrollbar:horizontal { height:10px; }
+  ::-webkit-scrollbar:hover { background-color:rgba(255,255,255,0.09); }
+  ::-webkit-scrollbar-thumb { background-color:rgba(255,255,255,0.5); border-radius:16px; background-clip:padding-box; border:2px solid transparent; }
+  ::-webkit-scrollbar-thumb:vertical { min-height:10px; }
+  ::-webkit-scrollbar-thumb:horizontal { min-width:10px; }
+  ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
+  * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
   #openBtn { display:block; width:auto; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 12px 12px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border-radius:0; padding:5px 10px; margin-bottom:5px; }

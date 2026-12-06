@@ -31,6 +31,18 @@
      html height:100%, body min-height:100%, а пространство заполняет main
      (flex:1), не margin-top:auto у футера. */
   body { display:flex; flex-direction:column; min-height:100%; margin:0; background-color:var(--bg); background-image:linear-gradient(var(--hud-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px); background-size:28px 28px; color:var(--text); font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif; overflow-x:hidden; }
+  /* v497: a thin rounded scrollbar, same as the popover (copied from
+     Pretty Sordid Initiative's index.css) — the browser default is a
+     thick light bar that looks out of place on the dark theme. */
+  ::-webkit-scrollbar { background-color:transparent; border-radius:100px; }
+  ::-webkit-scrollbar:vertical { width:10px; }
+  ::-webkit-scrollbar:horizontal { height:10px; }
+  ::-webkit-scrollbar:hover { background-color:rgba(255,255,255,0.09); }
+  ::-webkit-scrollbar-thumb { background-color:rgba(255,255,255,0.5); border-radius:16px; background-clip:padding-box; border:2px solid transparent; }
+  ::-webkit-scrollbar-thumb:vertical { min-height:10px; }
+  ::-webkit-scrollbar-thumb:horizontal { min-width:10px; }
+  ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
+  * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
   /* v258: нижняя панель «Закрыть» полноэкранных видов — тот же навбар
      (фон, высота, оформление), только вместо вкладок одна кнопка закрытия,
      чтобы казалось, что навбар на месте. */
@@ -1348,10 +1360,10 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v496</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v497</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
-<script src="./db.js?v=496"></script>
-<script src="./pilot_gear_db.js?v=496"></script>
+<script src="./db.js?v=497"></script>
+<script src="./pilot_gear_db.js?v=497"></script>
 <script>// Единый вид поиска (v25, v258 — полноэкранный вид вместо диалога): поиск вместо встроенных полей.
 // kind: weapon (ctx = индекс маунта), system, talent, trigger, license, frame.
 let searchKind = null, searchCtx = null, searchFrameAll = false, searchBrowse = false;
@@ -7512,6 +7524,6 @@ document.querySelectorAll('.res[data-bar]').forEach(card => {
   renderBar();
 });
 </script>
-<script type="module" src="obr-sync.js?v=496"></script>
+<script type="module" src="obr-sync.js?v=497"></script>
 </body>
 </html>
