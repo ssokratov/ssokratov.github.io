@@ -36,13 +36,21 @@
   .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; border:0; color:#e8ecf1; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
   .enc-btn:hover { color:#ffb000; }
   .enc-btn.enc-end.armed { width:auto; padding:0 10px; color:#ff6b6b; font-size:11px; white-space:nowrap; }
+  /* v481: token cards (any map token added to the initiative) show
+  the token name in red, so they are easy to tell apart from the
+  white character cards. */
+  .player.is-token .player-name { color:#ff6b6b; }
+  /* v481: the "+" button in the encounter panel adds the selected
+  token(s) to the initiative. */
+  .enc-btn.enc-add { font-size:20px; line-height:1; }
   /* v479: the finished-turn divider — a horizontal line with the
   label in it. v480: it is NOT a drop target anymore (no special
   drop logic) — it slides up and down with the cards (FLIP) as they are
   dragged over/under it, and it has more room above/below so a card
-  is easy to drop into an empty side. */
+  is easy to drop into an empty side. v481: the lines are 2px and
+  lighter, so the divider is unmistakable on the dark background. */
   .divider { display:flex; align-items:center; gap:8px; margin:12px 0; padding:10px 0; transition:transform 180ms ease; }
-  .divider::before, .divider::after { content:''; flex:1; height:1px; background:#2c3542; }
+  .divider::before, .divider::after { content:''; flex:1; height:2px; background:#6b7a8d; }
   .divider-label { font:700 11px Roboto, sans-serif; letter-spacing:.5px; color:#9aa7b5; text-transform:uppercase; white-space:nowrap; }
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
@@ -160,10 +168,64 @@ function encState(metadata){
     finished: Array.isArray(e.finished) ? e.finished.filter(k => typeof k === 'string') : [],
   };
 }
-// v479: the End Encounter two-step confirmation — local UI state
-// (not in metadata). First click arms the button (it turns into a
-// red END ENCOUNTER label); a second click within 5s confirms, and
-// the timer disarms it after 5s.
+// v481: any map token can be added to the initiative as its own
+// card (separate from the character cards — a token is added even
+// when its character card is already in the roster). The tokens live
+// in room metadata as {id, name, imageUrl} (the name and image are
+// stored at add time, so the card survives a scene switch). In the
+// shared order the token keys are 'token:<id>'.
+const TOK_KEY = 'lancer-tracker/initiative/tokens';
+const tokenKey = (id) => 'token:' + id;
+function tokenEntries(metadata){
+  const t = metadata && metadata[TOK_KEY];
+  if (!Array.isArray(t)) return [];
+  return t.filter(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id);
+}
+// v481: add the selected map token(s) to the initiative. Each token
+// is added only once (dedup by id); the token keys append to the
+// shared order so the cards land at the end, pending.
+async function addSelectedTokens(){
+  let sel = [];
+  try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
+  if (!sel.length){ showMsg('Сначала выбери токен(ы) на карте.'); return; }
+  let items = [];
+  try { items = await OBR.scene.items.getItems(sel); } catch (e){ items = []; }
+  const tokens = (items || []).filter(it => it && it.type === 'IMAGE');
+  if (!tokens.length){ showMsg('Выбранное — не токен. Выбери картинку токена на карте.'); return; }
+  try {
+    const m = await OBR.room.getMetadata();
+    const cur = tokenEntries(m);
+    const have = new Set(cur.map(t => t.id));
+    const fresh = tokens.filter(t => !have.has(t.id));
+    if (!fresh.length){ showMsg('Этот токен уже в инициативе.'); return; }
+    const add = fresh.map(t => ({ id: t.id, name: t.name || 'Токен', imageUrl: (t.image && t.image.url) || '' }));
+    const order = (Array.isArray(m[INIT_ORDER_KEY]) ? m[INIT_ORDER_KEY].filter(k => typeof k === 'string') : []);
+    for (const a of add) order.push(tokenKey(a.id));
+    await OBR.room.setMetadata({ [TOK_KEY]: cur.concat(add), [INIT_ORDER_KEY]: order });
+  } catch (e){ showMsg('Не удалось добавить токен: ' + (e && e.message ? e.message : e)); }
+}
+// v481: remove a token card from the initiative (the × on its
+// avatar). GM-only, like unbinding. The token is dropped from the
+// tokens list and from the order, baseline and finished set.
+async function removeTokenCard(tokenId){
+  if (myRole !== 'GM') return;
+  try {
+    const m = await OBR.room.getMetadata();
+    const toks = tokenEntries(m).filter(t => t.id !== tokenId);
+    const tk = tokenKey(tokenId);
+    const order = (Array.isArray(m[INIT_ORDER_KEY]) ? m[INIT_ORDER_KEY].filter(k => typeof k === 'string') : []).filter(k => k !== tk);
+    const enc = encState(m);
+    const update = { [TOK_KEY]: toks, [INIT_ORDER_KEY]: order };
+    if (enc.active){
+      update[ENC_KEY] = {
+        active:true, round:enc.round,
+        baseline: enc.baseline.filter(k => k !== tk),
+        finished: enc.finished.filter(k => k !== tk),
+      };
+    }
+    await OBR.room.setMetadata(update);
+  } catch (e){}
+}
 let endArmed = false;
 let endArmTimer = null;
 function disarmEnd(){
@@ -181,28 +243,36 @@ const ENC_ICON_SAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="cur
 // not the ">>" text.
 const ENC_ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>';
 const ENC_ICON_STOP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';
-function renderEncPanel(enc, players){
+function renderEncPanel(enc, entries){
   const panel = document.getElementById('encPanel');
   if (!panel) return;
-  const orderKeys = players.map(p => p.key);
+  const orderKeys = entries.map(p => p.key);
+  // v481: the "+" adds the selected map token(s) to the initiative.
+  const addBtn = '<button type="button" class="enc-btn enc-add" data-enc="add" title="ADD SELECTED TOKEN(S)">+</button>';
   if (!enc.active){
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">NOT IN INITIATIVE</span><span class="enc-btns">'
+      + addBtn
       + '<button type="button" class="enc-btn" data-enc="start" title="start encounter">' + ENC_ICON_PLAY + '</button>'
       + '</span></div>';
   } else {
     const endBtn = endArmed
       ? '<button type="button" class="enc-btn enc-end armed" data-enc="end" title="end encounter">END ENCOUNTER</button>'
       : '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>';
+    // v481: End Encounter and Next Round are swapped — End sits
+    // before Next now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
+      + addBtn
       + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
-      + '<button type="button" class="enc-btn" data-enc="next" title="next round">' + ENC_ICON_NEXT + '</button>'
       + endBtn
+      + '<button type="button" class="enc-btn" data-enc="next" title="next round">' + ENC_ICON_NEXT + '</button>'
       + '</span></div>';
   }
   panel.querySelectorAll('[data-enc]').forEach(btn => {
     btn.addEventListener('click', () => {
       const act = btn.getAttribute('data-enc');
-      if (act === 'start'){
+      if (act === 'add'){
+        addSelectedTokens();
+      } else if (act === 'start'){
         // Remember the current order as the baseline; nobody acted yet.
         OBR.room.setMetadata({
           [INIT_ORDER_KEY]: orderKeys,
@@ -282,6 +352,13 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v481: any map token can be added to the initiative as its own
+// card (red name, hardcoded stats 10/12 HP, 1 Structure, 0/8 Heat,
+// 1 Stress, Evasion 8, E-Def 8; the × on its avatar removes it;
+// each token only once; separate from the character cards). The
+// End Encounter and Next Round buttons are swapped (End before
+// Next). The divider lines are 2px and lighter so the line is
+// unmistakable.
 // v480: the divider slides with the cards (FLIP) and is no longer
 // a drop target; the panel and buttons are flat (no background, no
 // border); the drop works anywhere in the popover (document-level
@@ -602,31 +679,62 @@ async function renderRoster(metadata){
   const el = document.getElementById('roster');
   const enc = encState(metadata);
   curEnc = enc; // v479: the live drag/drop handlers read this
-  // v477: the shared initiative order (room metadata) — characters in
+  // v477: the shared initiative order (room metadata) — entries in
   // it come first in that order, the rest append alphabetically.
+  // v481: the order is unified — character room keys and token keys
+  // ('token:<id>') live in the same list, so tokens drag among the
+  // character cards.
   const initOrder = Array.isArray(metadata && metadata[INIT_ORDER_KEY]) ? metadata[INIT_ORDER_KEY].filter(k => typeof k === 'string') : [];
-  const players = Object.keys(metadata || {})
+  const entryName = (e) => e.kind === 'token' ? String(e.t.name || '') : String(e.d.pilot || e.d.playerName || '');
+  const entries = Object.keys(metadata || {})
     .filter(k => k.startsWith(OBR_META_PREFIX))
-    .map(k => ({ key: k, d: metadata[k] }))
+    .map(k => ({ kind:'char', key: k, d: metadata[k] }))
     // v440: hidden stubs (visible === false) are skipped — the tracker
     // writes one when the roster toggle is off.
     .filter(({ d }) => d && typeof d === 'object' && d.visible !== false)
+    .concat(tokenEntries(metadata).map(t => ({ kind:'token', key: tokenKey(t.id), t })))
     .sort((a, b) => {
       const ia = initOrder.indexOf(a.key);
       const ib = initOrder.indexOf(b.key);
-      if (ia === -1 && ib === -1) return String(a.d.pilot || a.d.playerName || '').localeCompare(String(b.d.pilot || b.d.playerName || ''));
+      if (ia === -1 && ib === -1) return entryName(a).localeCompare(entryName(b));
       if (ia === -1) return 1;
       if (ib === -1) return -1;
       return ia - ib;
     });
-  // v479: the encounter panel (always on top, even with no players).
-  renderEncPanel(enc, players);
-  if (!players.length){
+  // v479: the encounter panel (always on top, even with no entries).
+  renderEncPanel(enc, entries);
+  if (!entries.length){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
   }
   if (!cachedItems) await refreshSceneItems();
-  const cardHtml = ({ key, d }) => {
+  const cardHtml = (entry) => {
+    // v481: token cards render like character cards, but the stats
+    // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
+    // Evasion 8, E-Def 8) and the name is red. The × on the avatar
+    // removes the whole token card (no separate delete button).
+    if (entry.kind === 'token'){
+      const t = entry.t;
+      const isGM = myRole === 'GM';
+      const avatar = t.imageUrl
+        ? (isGM
+          ? '<div class="avatar-wrap"><button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button><button type="button" class="avatar-unbind" data-untoken="' + esc(t.id) + '" title="Убрать токен из инициативы">✕</button></div>'
+          : '<button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button>')
+        : '<div class="avatar-ph avatar-ph-static">Нет токена</div>';
+      const grid = '<div class="stat-grid">'
+        + '<div class="sg-label">HP</div><div class="sg-value hp">10<span class="sg-max">/12</span></div><div class="sg-icons">🛡️</div>'
+        + '<div class="sg-label">Heat</div><div class="sg-value heat">0<span class="sg-max">/8</span></div><div class="sg-icons">☢️</div>'
+        + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">8</span></div>'
+        + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">8</span></div>'
+        + '</div>';
+      return '<div class="player is-token" data-key="' + esc(entry.key) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
+        + '<div class="player-info"><div class="player-name">' + esc(t.name || 'Токен') + '</div>'
+        + grid
+        + '</div>'
+        + '<div class="drag-handle" draggable="true" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+        + '</div></div>';
+    }
+    const { key, d } = entry;
     // v451: the name is the callsign only — the pilot and mech names
     // are dropped so the popover can be much narrower. Fall back to
     // the pilot name (then the player name) when there is no callsign.
@@ -694,13 +802,13 @@ async function renderRoster(metadata){
   // mid-encounter lands above the line (not finished yet).
   if (enc.active){
     const fin = new Set(enc.finished);
-    const pending = players.filter(p => !fin.has(p.key));
-    const done = players.filter(p => fin.has(p.key));
+    const pending = entries.filter(p => !fin.has(p.key));
+    const done = entries.filter(p => fin.has(p.key));
     el.innerHTML = pending.map(cardHtml).join('')
       + '<div class="divider"><span class="divider-label">FINISHED THEIR TURN:</span></div>'
       + done.map(cardHtml).join('');
   } else {
-    el.innerHTML = players.map(cardHtml).join('');
+    el.innerHTML = entries.map(cardHtml).join('');
   }
   el.querySelectorAll('[data-bind]').forEach(btn => {
     btn.addEventListener('click', () => { const bkey = btn.getAttribute('data-bind'); if (bkey) bindSelectedToken(bkey); });
@@ -712,6 +820,14 @@ async function renderRoster(metadata){
       if (!bkey) return;
       // Unbind by writing an empty binding — the placeholder comes back.
       OBR.room.setMetadata({ [bkey]: { tokenId: '', tokenName: '' } }).catch(() => {});
+    });
+  });
+  // v481: the × on a token card's avatar removes the whole token
+  // card from the initiative (GM-only, like unbinding).
+  el.querySelectorAll('[data-untoken]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tid = btn.getAttribute('data-untoken');
+      if (tid) removeTokenCard(tid);
     });
   });
   // v475: clicking the avatar selects the bound token on the map — it
