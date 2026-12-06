@@ -13,7 +13,7 @@
   .player { transition:transform 180ms ease; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
   .avatar-col { flex:0 0 72px; display:flex; flex-direction:column; gap:4px; }
-  .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; background:#171c24; }
+  .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; }
   .avatar-btn { width:72px; height:72px; padding:0; border:0; background:none; cursor:pointer; border-radius:8px; }
   .avatar-btn .avatar { display:block; }
   .avatar-wrap { position:relative; width:72px; height:72px; }
@@ -32,6 +32,15 @@
   body.roster-dragging, body.roster-dragging * { cursor:grabbing !important; }
   .drag-handle:active { cursor:grabbing; }
   .player.dragging { opacity:.45; }
+  /* v489: a selected token's card gets a yellowish background, so
+  the current selection is visible in the roster at a glance. */
+  .player.selected { background:rgba(255, 200, 0, 0.16); }
+  /* v489: the ACTIVATE button — a power icon to the right of the
+  drag handle, on a selected pending card in an active encounter.
+  It marks the card as finished, at the top of the finished
+  section. Highlights amber on hover, like the other buttons. */
+  .activate-btn { flex:0 0 20px; align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
+  .activate-btn:hover { color:#ffb000; }
   /* v479: the encounter panel — one short row at the top of the
   roster: the state text (caps, English) on the left, the buttons on
   the right. v480: flat — no background, no border, like the roster
@@ -235,6 +244,39 @@ async function removeTokenCard(tokenId){
       };
     }
     await OBR.room.setMetadata(update);
+  } catch (e){}
+}
+// v489: pan the viewport so the token ends up in the centre of the
+// screen, keeping the current zoom — animateTo with the token's
+// bounds centre and the current scale (animateToBounds would zoom
+// to fit the token instead).
+async function panToToken(tokenId){
+  try {
+    const bounds = await OBR.scene.items.getItemBounds([tokenId]);
+    if (!bounds || !bounds.min || !bounds.max) return;
+    const cx = (bounds.min.x + bounds.max.x) / 2;
+    const cy = (bounds.min.y + bounds.max.y) / 2;
+    const scale = await OBR.viewport.getScale();
+    await OBR.viewport.animateTo({ position: { x: cx, y: cy }, scale: scale });
+  } catch (e){}
+}
+// v489: ACTIVATE — mark a pending card as finished, placing it at the
+// top of the finished section (just below the divider, above the
+// other finished cards). The baseline is untouched, so Next Round
+// still resets to the start-of-encounter order.
+async function activateCard(key){
+  try {
+    const m = await OBR.room.getMetadata();
+    const enc = encState(m);
+    if (!enc.active || enc.finished.includes(key)) return;
+    const order = (Array.isArray(m[INIT_ORDER_KEY]) ? m[INIT_ORDER_KEY].filter(k => typeof k === 'string') : []).filter(k => k !== key);
+    const firstFin = order.findIndex(k => enc.finished.includes(k));
+    if (firstFin === -1) order.push(key);
+    else order.splice(firstFin, 0, key);
+    await OBR.room.setMetadata({
+      [INIT_ORDER_KEY]: order,
+      [ENC_KEY]: { active:true, round:enc.round, baseline:enc.baseline, finished:[...enc.finished, key] },
+    });
   } catch (e){}
 }
 let endArmed = false;
@@ -550,18 +592,66 @@ function bindKeyFor(d){
 // after a scene switch, the binding re-resolves by unique token name, and
 // falls back to the placeholder when the token is not on this scene.
 let cachedItems = null; // id -> IMAGE item on the current scene
+// v489: tokenId -> plain text of a TEXT item attached to that token
+// (a floating label). The token's own label lives on the IMAGE item
+// itself (text.plainText); the attached TEXT is a second source.
+let cachedTokenTexts = null;
+// v489: the current selection (item ids), refreshed on every render
+// so the roster can highlight the selected tokens' cards.
+let selectedIds = new Set();
 // v488: whether the scene items loaded successfully — the token
 // pruning must only run on a good fetch, never on a failed one
 // (a failed fetch leaves cachedItems empty, which would look like
 // every token was deleted).
 let sceneItemsLoaded = false;
+// v489: plain text out of a TextContent — plainText when the type is
+// PLAIN, otherwise the leaf texts of the richText nodes joined.
+function textContentToString(tc){
+  if (!tc || typeof tc !== 'object') return '';
+  if (typeof tc.plainText === 'string' && tc.plainText.trim()) return tc.plainText.trim();
+  const rich = tc.richText;
+  if (!Array.isArray(rich)) return '';
+  const parts = [];
+  const walk = (nodes) => {
+    for (const n of nodes){
+      if (!n || typeof n !== 'object') continue;
+      if (typeof n.text === 'string') parts.push(n.text);
+      if (Array.isArray(n.children)) walk(n.children);
+    }
+  };
+  walk(rich);
+  return parts.join('').trim();
+}
 async function refreshSceneItems(){
   try {
     const items = await OBR.scene.items.getItems();
     cachedItems = {};
-    for (const it of items || []) if (it && it.type === 'IMAGE') cachedItems[it.id] = it;
+    cachedTokenTexts = {};
+    for (const it of items || []){
+      if (!it) continue;
+      if (it.type === 'IMAGE') cachedItems[it.id] = it;
+      if (it.type === 'TEXT' && it.attachedTo){
+        const s = textContentToString(it.text);
+        if (s) cachedTokenTexts[it.attachedTo] = s;
+      }
+    }
     sceneItemsLoaded = true;
-  } catch (e){ cachedItems = {}; sceneItemsLoaded = false; }
+  } catch (e){ cachedItems = {}; cachedTokenTexts = {}; sceneItemsLoaded = false; }
+}
+// v489: the token card's name comes from the text ON the token (the
+// label), not from the token item's name. The label lives on the
+// IMAGE item itself (text.plainText) or on a TEXT item attached to
+// it; the stored name is only a fallback (for a token with no label).
+// Because the name is derived at render time from the fresh scene
+// items, editing the label updates the card on the next render.
+function tokenDisplayName(t){
+  const it = cachedItems && cachedItems[t.id];
+  if (it && it.text){
+    const s = textContentToString(it.text);
+    if (s) return s;
+  }
+  if (cachedTokenTexts && cachedTokenTexts[t.id]) return cachedTokenTexts[t.id];
+  return t.name || 'Токен';
 }
 function tokenImageFor(binding){
   if (!binding || !cachedItems) return null;
@@ -599,6 +689,7 @@ function scheduleRosterRefresh(){
   clearTimeout(rosterTimer);
   rosterTimer = setTimeout(async () => {
     cachedItems = null;
+    cachedTokenTexts = null;
     try { renderRoster(await OBR.room.getMetadata()); } catch (e){}
   }, 300);
 }
@@ -777,6 +868,10 @@ async function renderRoster(metadata){
   // needs them, and the avatars need them too.
   if (!cachedItems) await refreshSceneItems();
   if (gen !== renderGen) return; // v482: a newer render started — abort, do not overwrite it
+  // v489: the current selection — a selected token's card gets the
+  // yellow highlight, and the ACTIVATE button on a selected pending
+  // card. Refreshed here so every render has the live selection.
+  try { selectedIds = new Set(await OBR.player.getSelection() || []); } catch (e){ selectedIds = new Set(); }
   // v488: prune token cards whose scene token is gone (deleted from
   // the scene, or left behind on a scene change — the new scene's
   // items do not include them). Only when the scene items loaded
@@ -811,7 +906,7 @@ async function renderRoster(metadata){
   // ('token:<id>') live in the same list, so tokens drag among the
   // character cards.
   const initOrder = Array.isArray(metadata && metadata[INIT_ORDER_KEY]) ? metadata[INIT_ORDER_KEY].filter(k => typeof k === 'string') : [];
-  const entryName = (e) => e.kind === 'token' ? String(e.t.name || '') : String(e.d.pilot || e.d.playerName || '');
+  const entryName = (e) => e.kind === 'token' ? String(tokenDisplayName(e.t) || '') : String(e.d.pilot || e.d.playerName || '');
   const entries = Object.keys(metadata || {})
     .filter(k => k.startsWith(OBR_META_PREFIX))
     .map(k => ({ kind:'char', key: k, d: metadata[k] }))
@@ -834,6 +929,13 @@ async function renderRoster(metadata){
     return;
   }
   const cardHtml = (entry) => {
+    // v489: the ACTIVATE button shows on a selected pending card in
+    // an active encounter — to the right of the drag handle. It marks
+    // the card as finished, at the top of the finished section.
+    const finSet = enc.active ? new Set(enc.finished) : new Set();
+    const activateBtn = (key, isSel) => (enc.active && isSel && !finSet.has(key))
+      ? '<button type="button" class="activate-btn" data-activate="' + esc(key) + '" title="ACTIVATE"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>'
+      : '';
     // v481: token cards render like character cards, but the stats
     // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
     // Evasion 8, E-Def 8) and the name is red. The × on the avatar
@@ -841,6 +943,7 @@ async function renderRoster(metadata){
     if (entry.kind === 'token'){
       const t = entry.t;
       const isGM = myRole === 'GM';
+      const isSel = selectedIds.has(t.id);
       const avatar = t.imageUrl
         ? (isGM
           ? '<div class="avatar-wrap"><button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button><button type="button" class="avatar-unbind" data-untoken="' + esc(t.id) + '" title="Убрать токен из инициативы">✕</button></div>'
@@ -852,11 +955,12 @@ async function renderRoster(metadata){
         + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">8</span></div>'
         + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">8</span></div>'
         + '</div>';
-      return '<div class="player is-token" data-key="' + esc(entry.key) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
-        + '<div class="player-info"><div class="player-name">' + esc(t.name || 'Токен') + '</div>'
+      return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
+        + '<div class="player-info"><div class="player-name">' + esc(tokenDisplayName(t)) + '</div>'
         + grid
         + '</div>'
         + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+        + activateBtn(entry.key, isSel)
         + '</div></div>';
     }
     const { key, d } = entry;
@@ -918,12 +1022,16 @@ async function renderRoster(metadata){
       + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">' + (typeof d.evasion === 'number' ? d.evasion : '—') + '</span></div>'
       + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">' + (typeof d.edefense === 'number' ? d.edefense : '—') + '</span></div>'
       + '</div>';
-    return '<div class="player" data-key="' + esc(key) + '"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
+    // v489: a character card is selected when its bound token is
+    // selected on the map — same yellow highlight as a token card.
+    const isSel = !!(found && found.tokenId && selectedIds.has(found.tokenId));
+    return '<div class="player' + (isSel ? ' selected' : '') + '" data-key="' + esc(key) + '"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
       + grid
       + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
       + '</div>'
       + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+      + activateBtn(key, isSel)
       + '</div>'
       + statusBadges(d)
       + '</div>';
@@ -964,11 +1072,22 @@ async function renderRoster(metadata){
   });
   // v475: clicking the avatar selects the bound token on the map — it
   // becomes the active selection (local to this player, everyone can).
+  // v489: the click also pans the viewport so the token ends up in
+  // the centre of the screen (same zoom).
   el.querySelectorAll('[data-select-token]').forEach(btn => {
     btn.addEventListener('click', () => {
       const tid = btn.getAttribute('data-select-token');
       if (!tid) return;
       try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
+      panToToken(tid);
+    });
+  });
+  // v489: the ACTIVATE button marks a selected pending card as
+  // finished, at the top of the finished section.
+  el.querySelectorAll('[data-activate]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-activate');
+      if (key) activateCard(key);
     });
   });
   // v456: the GM removes an absent player from the roster — a hidden
@@ -1015,6 +1134,17 @@ OBR.onReady(async () => {
     renderRoster(await OBR.room.getMetadata());
     OBR.room.onMetadataChange(renderRoster);
     OBR.scene.items.onChange(scheduleRosterRefresh);
+    // v489: a selection change re-renders the roster (debounced) so
+    // the yellow highlight follows the token picked on the map. Only
+    // when the selection actually moved — player.onChange also fires
+    // for scene metadata writes, which must not re-render.
+    try {
+      OBR.player.onChange((player) => {
+        const sel = new Set((player && player.selection) || []);
+        const same = sel.size === selectedIds.size && [...sel].every(id => selectedIds.has(id));
+        if (!same) scheduleRosterRefresh();
+      });
+    } catch (e){}
     window.addEventListener('resize', fitHeight);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitHeight());
     // v474: auto-open the tracker on room entry when the per-device
