@@ -1226,6 +1226,18 @@ async function renderRoster(metadata){
       const tid = card.getAttribute('data-select-token');
       if (!tid) return;
       try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
+      // v496: paint the highlight NOW, don't wait for the re-render.
+      // The selection change re-renders through a 300ms debounce plus
+      // a scene-items fetch, so the highlight used to lag the map
+      // selection (which is instant) by up to a second and felt like
+      // a glitch. The click already knows which token was selected,
+      // so toggle .selected on every card bound to it (a token card
+      // and its character card light up together); the re-render
+      // confirms the same state a moment later.
+      el.querySelectorAll('.player[data-select-token]').forEach(c => {
+        if (c.getAttribute('data-select-token') === tid) c.classList.add('selected');
+        else c.classList.remove('selected');
+      });
       const now = Date.now();
       if (lastAvatarClick.tid === tid && now - lastAvatarClick.at < 350){
         lastAvatarClick = { tid: null, at: 0 };
