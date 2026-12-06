@@ -543,8 +543,10 @@ const STATUS_GLYPH = {
   'Stunned': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-stunned\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"m24 24 16 16m0-16L24 40\" stroke-width=\"7\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-stunned)\" d=\"M0 0h64v64H0z\"/></svg>",
   'Shut Down': "<svg class=\"badge-ico\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs><mask id=\"glyph-shut-down\" mask-type=\"luminance\"><g fill=\"none\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"square\" stroke-linejoin=\"miter\"><path d=\"m13,20 19,-5 19,5 v24 l-19,5 -19,-5 z\" fill=\"white\" stroke=\"none\"/><path d=\"M32,22 v10 m-7,-7 a10 10 0 1 0 14 0\" stroke=\"black\"/></g></mask></defs><path fill=\"currentColor\" mask=\"url(#glyph-shut-down)\" d=\"M0 0h64v64H0z\"/></svg>",
 };
-function statusBadges(d){
-  const list = Array.isArray(d.statuses) ? d.statuses : [];
+// v490: badges from a plain list of status names — shared by the
+// character cards (which read d.statuses) and the token cards (which
+// read the map markers, tokenStatusesFor).
+function statusBadgesFor(list){
   if (!list.length) return '';
   return '<div class="badges">' + list.map(s => {
     const info = STATUS_RU[s];
@@ -563,6 +565,10 @@ function statusBadges(d){
     const c = STATUS_COLORS[s] || '#ffb000';
     return '<span class="badge" style="color:' + c + ';border-color:' + c + '"' + title + '>' + ico + esc(s) + '</span>';
   }).join('') + '</div>';
+}
+function statusBadges(d){
+  const list = Array.isArray(d.statuses) ? d.statuses : [];
+  return statusBadgesFor(list);
 }
 function row(items){ return '<div class="row">' + items.filter(Boolean).join('<span class="dot">·</span>') + '</div>'; }
 
@@ -599,6 +605,23 @@ let cachedTokenTexts = null;
 // v489: the current selection (item ids), refreshed on every render
 // so the roster can highlight the selected tokens' cards.
 let selectedIds = new Set();
+// v490: the DM's Lancer statuses extension marks a token with IMAGE
+// markers (ATTACHMENT layer, attachedTo the token) whose metadata is
+// {statusId, tokenId} under this namespace. The roster reads them to
+// show the token's statuses on its card. Only the 13 shared statuses
+// have an English name here; the DM's custom statuses (custom:<uuid>)
+// are skipped — the extension owns them and the roster cannot label
+// them. Danger Zone / Down and Out / Burn have no markers (local-only).
+const LS_MARKER_NS = 'com.ruslan-sh.lancer-statuses/marker';
+const LS_STATUS_BY_ID = { 'lock-on':'Lock On','impaired':'Impaired','shredded':'Shredded','prone':'Prone','engaged':'Engaged','exposed':'Exposed','hidden':'Hidden','invisible':'Invisible','immobilized':'Immobilized','jammed':'Jammed','slowed':'Slowed','stunned':'Stunned','shut-down':'Shut Down' };
+// v490: tokenId -> [English status names] from the map markers, in the
+// roster's own canonical order (the STATUS_RU key order).
+let cachedTokenStatuses = null;
+function tokenStatusesFor(tokenId){
+  const list = (cachedTokenStatuses && cachedTokenStatuses[tokenId]) || [];
+  const order = Object.keys(STATUS_RU);
+  return list.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b));
+}
 // v488: whether the scene items loaded successfully — the token
 // pruning must only run on a good fetch, never on a failed one
 // (a failed fetch leaves cachedItems empty, which would look like
@@ -627,6 +650,7 @@ async function refreshSceneItems(){
     const items = await OBR.scene.items.getItems();
     cachedItems = {};
     cachedTokenTexts = {};
+    cachedTokenStatuses = {};
     for (const it of items || []){
       if (!it) continue;
       if (it.type === 'IMAGE') cachedItems[it.id] = it;
@@ -634,9 +658,23 @@ async function refreshSceneItems(){
         const s = textContentToString(it.text);
         if (s) cachedTokenTexts[it.attachedTo] = s;
       }
+      // v490: a status marker is an IMAGE on the ATTACHMENT layer,
+      // attached to the token, with the Lancer statuses marker
+      // metadata ({statusId, tokenId}). Collect the English status
+      // names per token so the roster can show them on the card.
+      if (it.type === 'IMAGE' && it.layer === 'ATTACHMENT' && it.attachedTo){
+        const m = it.metadata && it.metadata[LS_MARKER_NS];
+        if (m && typeof m === 'object' && typeof m.statusId === 'string' && typeof m.tokenId === 'string' && m.tokenId){
+          const name = LS_STATUS_BY_ID[m.statusId];
+          if (name){
+            if (!cachedTokenStatuses[m.tokenId]) cachedTokenStatuses[m.tokenId] = [];
+            if (!cachedTokenStatuses[m.tokenId].includes(name)) cachedTokenStatuses[m.tokenId].push(name);
+          }
+        }
+      }
     }
     sceneItemsLoaded = true;
-  } catch (e){ cachedItems = {}; cachedTokenTexts = {}; sceneItemsLoaded = false; }
+  } catch (e){ cachedItems = {}; cachedTokenTexts = {}; cachedTokenStatuses = {}; sceneItemsLoaded = false; }
 }
 // v489: the token card's name comes from the text ON the token (the
 // label), not from the token item's name. The label lives on the
@@ -690,6 +728,7 @@ function scheduleRosterRefresh(){
   rosterTimer = setTimeout(async () => {
     cachedItems = null;
     cachedTokenTexts = null;
+    cachedTokenStatuses = null;
     try { renderRoster(await OBR.room.getMetadata()); } catch (e){}
   }, 300);
 }
@@ -961,7 +1000,9 @@ async function renderRoster(metadata){
         + '</div>'
         + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
         + activateBtn(entry.key, isSel)
-        + '</div></div>';
+        + '</div>'
+        + statusBadgesFor(tokenStatusesFor(t.id))
+        + '</div>';
     }
     const { key, d } = entry;
     // v451: the name is the callsign only — the pilot and mech names
