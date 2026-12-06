@@ -147,13 +147,16 @@
   .st-sep { color:#6b7a8d; font-size:13px; font-weight:700; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
-  .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 6px; font-size:12px; white-space:nowrap; }
+  .badge { background:#171c24; border:1px solid; border-radius:50%; width:24px; height:24px; box-sizing:border-box; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; white-space:nowrap; }
   /* v503: shortened tags — icon only, or the first letter when the
   status has no icon. The full name is always in the DOM but hidden
   until the card is selected, so it appears instantly with the
-  highlight (no re-render wait). */
-  .badge-ico { width:16px; height:16px; vertical-align:middle; transform:translateY(-1px); }
+  highlight (no re-render wait). v510: the collapsed tag is a
+  circle (24px) — with the icon it used to stretch into an oval;
+  a selected card expands it back to a pill with the full name. */
+  .badge-ico { width:16px; height:16px; }
   .badge-name { display:none; }
+  .player.selected .badge { width:auto; height:auto; padding:2px 8px; border-radius:20px; }
   .player.selected .badge-name { display:inline; }
   .player.selected .badge-ico { margin-right:4px; }
   .player.selected .badge-letter { display:none; }
