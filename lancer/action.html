@@ -960,6 +960,11 @@ let dragCard = null;
 let lastTo = -1;
 let curEnc = { active:false, round:0, baseline:[], finished:[] };
 let renderGen = 0;
+// v515: the full initiative order as last rendered, including token
+// cards hidden from this user — the drag commit re-inserts those
+// keys, so a player's reorder cannot silently drop a hidden token
+// from the initiative order.
+let lastFullOrder = [];
 // v482: pointer-events drag (replaces HTML5 drag-and-drop). The
 // browser's native DnD cursor flickered between "move" and the red
 // "no drop" circle, and it stopped tracking once the pointer left
@@ -1081,10 +1086,32 @@ function moveDraggedTo(el, clientY){
 // so the caller can catch up on remote updates after the write
 // lands — a getMetadata before the write lands reads the old order
 // and flashes the card back to it.
+// v515: re-insert the keys that are in the last rendered order but
+// not in the DOM (token cards hidden from a non-GM user) at their
+// stored positions — otherwise a player's drag would silently drop
+// a hidden token from the initiative order. For the GM (or with no
+// hidden tokens) the DOM has every key and this is a no-op.
+function mergeHiddenKeys(domKeysList){
+  const hidden = lastFullOrder.filter(k => !domKeysList.includes(k));
+  if (!hidden.length) return domKeysList;
+  const merged = [...domKeysList];
+  for (const hk of hidden){
+    const idx = lastFullOrder.indexOf(hk);
+    merged.splice(Math.min(idx, merged.length), 0, hk);
+  }
+  return merged;
+}
 function commitDragOrder(el){
-  const keys = domKeys(el);
+  const dom = domKeys(el);
+  const keys = mergeHiddenKeys(dom);
   const update = { [INIT_ORDER_KEY]: keys };
-  if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(el) };
+  if (curEnc.active){
+    // v515: keep hidden tokens that were finished in the finished
+    // set — domFinished only sees the rendered cards.
+    const fin = domFinished(el);
+    const hiddenFin = (curEnc.finished || []).filter(k => lastFullOrder.includes(k) && !dom.includes(k));
+    update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:[...fin, ...hiddenFin] };
+  }
   return OBR.room.setMetadata(update);
 }
 function endDrag(){
@@ -1223,9 +1250,28 @@ async function renderRoster(metadata){
       if (ib === -1) return -1;
       return ia - ib;
     });
+  // v515: a token hidden by the DM (its scene item has visible ===
+  // false) is not shown in the roster to anyone except the GM. The
+  // filter is for RENDERING only — `entries` stays full, so the
+  // panel's order/baseline (Start, Save) keep the hidden keys, and
+  // the drag commit (commitDragOrder) re-inserts them. The filter
+  // runs only on a good scene-items fetch — on a failed fetch
+  // cachedItems is empty and would look like every token is hidden,
+  // so nothing is filtered. The GM always sees everything.
+  // Character cards are not filtered — only standalone token cards;
+  // a hidden token bound to a character still shows that character.
+  const visibleEntries = entries.filter(e => {
+    if (e.kind !== 'token') return true;
+    if (myRole === 'GM') return true;
+    if (!sceneItemsLoaded) return true;
+    const it = cachedItems && cachedItems[e.t.id];
+    if (!it) return true;
+    return it.visible !== false;
+  });
+  lastFullOrder = entries.map(e => e.key);
   // v479: the encounter panel (always on top, even with no entries).
   renderEncPanel(enc, entries);
-  if (!entries.length){
+  if (!visibleEntries.length){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
   }
@@ -1362,13 +1408,13 @@ async function renderRoster(metadata){
   const oldRects = snapshotKeyedRects(el);
   if (enc.active){
     const fin = new Set(enc.finished);
-    const pending = entries.filter(p => !fin.has(p.key));
-    const done = entries.filter(p => fin.has(p.key));
+    const pending = visibleEntries.filter(p => !fin.has(p.key));
+    const done = visibleEntries.filter(p => fin.has(p.key));
     el.innerHTML = pending.map(cardHtml).join('')
       + '<div class="divider"><span class="divider-label">FINISHED THEIR TURN:</span></div>'
       + done.map(cardHtml).join('');
   } else {
-    el.innerHTML = entries.map(cardHtml).join('');
+    el.innerHTML = visibleEntries.map(cardHtml).join('');
   }
   // v491: animate the cards that moved (ACTIVATE, a remote drag by
   // the DM) — like the live-reorder drag, not a jump.
