@@ -411,11 +411,11 @@ function renderEncPanel(enc, entries){
   if (!panel) return;
   const orderKeys = entries.map(p => p.key);
   // v481: the "+" adds the selected map token(s) to the initiative.
-  const addBtn = '<button type="button" class="enc-btn enc-add" data-enc="add" title="ADD SELECTED TOKEN(S)">+</button>';
+  const addBtn = '<button type="button" class="enc-btn enc-add" data-enc="add" title="Add selected token(s)">+</button>';
   // v502: the OPEN TRACKER button (list icon) sits first in the
   // buttons group, in both states — active encounter and none. The
   // bottom "Открыть трекер" button is gone entirely.
-  const openBtn = '<button type="button" class="enc-btn" data-enc="open" title="OPEN TRACKER">' + ENC_ICON_LIST + '</button>';
+  const openBtn = '<button type="button" class="enc-btn" data-enc="open" title="Open tracker">' + ENC_ICON_LIST + '</button>';
   if (!enc.active){
     // v502: no "NOT IN INITIATIVE" text — the left side stays empty.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text"></span><span class="enc-btns">'
@@ -1310,7 +1310,7 @@ async function renderRoster(metadata){
     // highlight, instead of waiting for the debounced re-render.
     const finSet = enc.active ? new Set(enc.finished) : new Set();
     const activateBtn = (key) => (enc.active && !finSet.has(key))
-      ? '<button type="button" class="activate-btn" data-activate="' + esc(key) + '" title="ACTIVATE"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>'
+      ? '<button type="button" class="activate-btn" data-activate="' + esc(key) + '" title="Activate"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>'
       : '';
     // v481: token cards render like character cards, but the stats
     // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
