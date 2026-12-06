@@ -397,11 +397,12 @@ function renderEncPanel(enc, entries){
       + '</span></div>';
   } else {
     // v481: End Encounter and Next Round are swapped — End sits
-    // before Next now.
+    // before Next now. v507: the save button and the "+" are swapped
+    // — save sits before "+" now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
       + openBtn
-      + addBtn
       + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
+      + addBtn
       + '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>'
       + '<button type="button" class="enc-btn" data-enc="next" title="next round">' + ENC_ICON_NEXT + '</button>'
       + '</span></div>';
