@@ -196,11 +196,11 @@ function tokenEntries(metadata){
 async function addSelectedTokens(){
   let sel = [];
   try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
-  if (!sel.length){ showMsg('Сначала выбери токен(ы) на карте.'); return; }
+  if (!sel.length) return; // v486: no hints in the roster — silent
   let items = [];
   try { items = await OBR.scene.items.getItems(sel); } catch (e){ items = []; }
   const tokens = (items || []).filter(it => it && it.type === 'IMAGE');
-  if (!tokens.length){ showMsg('Выбранное — не токен. Выбери картинку токена на карте.'); return; }
+  if (!tokens.length) return; // v486: no hints in the roster — silent
   try {
     const m = await OBR.room.getMetadata();
     const cur = tokenEntries(m);
@@ -575,11 +575,11 @@ async function bindSelectedToken(bkey){
   if (myRole !== 'GM') return; // v456: only the GM binds tokens
   let sel = [];
   try { sel = await OBR.player.getSelection() || []; } catch (e){ sel = []; }
-  if (!sel.length){ showMsg('Сначала выбери токен на карте.'); return; }
+  if (!sel.length) return; // v486: no hints in the roster — silent
   let items = [];
   try { items = await OBR.scene.items.getItems(sel); } catch (e){ items = []; }
   const token = (items || []).find(it => it && it.type === 'IMAGE');
-  if (!token){ showMsg('Выбранное — не токен. Выбери картинку токена на карте.'); return; }
+  if (!token) return; // v486: no hints in the roster — silent
   try {
     await OBR.room.setMetadata({ [bkey]: { tokenId: token.id, tokenName: token.name || '' } });
     // v473: no "Токен привязан." message — the bound token avatar is
@@ -929,7 +929,7 @@ async function renderRoster(metadata){
       if (myRole !== 'GM') return;
       const rkey = btn.getAttribute('data-del');
       if (!rkey) return;
-      OBR.room.setMetadata({ [rkey]: { visible: false } }).then(() => showMsg('Игрок убран из ростера.')).catch(() => {});
+      OBR.room.setMetadata({ [rkey]: { visible: false } }).catch(() => {});
     });
   });
   // v482: the handle starts a pointer-events drag (not HTML5
