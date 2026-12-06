@@ -39,7 +39,13 @@
   drag handle, on a selected pending card in an active encounter.
   It marks the card as finished, at the top of the finished
   section. Highlights amber on hover, like the other buttons. */
-  .activate-btn { flex:0 0 20px; align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
+  /* v491: the right-side controls (drag handle + ACTIVATE) are one
+     explicit group, so the ACTIVATE button is unambiguously to the
+     RIGHT of the drag handle. */
+  .card-right { flex:0 0 auto; align-self:stretch; display:flex; gap:8px; }
+  /* v491: the ACTIVATE button is bigger (28px wide, 18px icon) so it
+     is easy to tap and unmistakable. */
+  .activate-btn { flex:0 0 28px; align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
   .activate-btn:hover { color:#ffb000; }
   /* v479: the encounter panel — one short row at the top of the
   roster: the state text (caps, English) on the left, the buttons on
@@ -246,16 +252,35 @@ async function removeTokenCard(tokenId){
     await OBR.room.setMetadata(update);
   } catch (e){}
 }
+// v491: the last avatar click (for double-click detection) —
+// tracked in module state so a re-render between the two clicks
+// (the select triggers one) does not lose the second click.
+let lastAvatarClick = { tid: null, at: 0 };
 // v489: pan the viewport so the token ends up in the centre of the
 // screen, keeping the current zoom — animateTo with the token's
-// bounds centre and the current scale (animateToBounds would zoom
-// to fit the token instead).
+// position and the current scale (animateToBounds would zoom to fit
+// the token instead).
+// v491: pan by the token item's own position (the centre of the
+// image in world coordinates), not getItemBounds — the bounds landed
+// near the scene origin, so the view flew to the map's top-left
+// corner. Falls back to the bounds' centre if the item is not
+// cached. v491: the pan is on DOUBLE-click now (see the avatar
+// click handler); a single click only selects.
 async function panToToken(tokenId){
   try {
-    const bounds = await OBR.scene.items.getItemBounds([tokenId]);
-    if (!bounds || !bounds.min || !bounds.max) return;
-    const cx = (bounds.min.x + bounds.max.x) / 2;
-    const cy = (bounds.min.y + bounds.max.y) / 2;
+    let cx, cy;
+    const item = cachedItems && cachedItems[tokenId];
+    if (item && item.position){ cx = item.position.x; cy = item.position.y; }
+    else {
+      const items = await OBR.scene.items.getItems([tokenId]);
+      const it = items && items[0];
+      if (it && it.position){ cx = it.position.x; cy = it.position.y; }
+      else {
+        const bounds = await OBR.scene.items.getItemBounds([tokenId]);
+        if (!bounds || !bounds.center) return;
+        cx = bounds.center.x; cy = bounds.center.y;
+      }
+    }
     const scale = await OBR.viewport.getScale();
     await OBR.viewport.animateTo({ position: { x: cx, y: cy }, scale: scale });
   } catch (e){}
@@ -790,6 +815,45 @@ const flipFrom = (el, oldRects) => {
     card.style.transform = '';
   });
 };
+// v491: snapshot the roster's card/divider positions keyed by
+// data-key — the DOM nodes are rebuilt on every render, so node
+// identity does not survive, but the key does. Positions are
+// relative to the roster, so a popover-height change does not fake
+// a move.
+const snapshotKeyedRects = (el) => {
+  const m = new Map();
+  const top = el.getBoundingClientRect().top;
+  el.querySelectorAll('.player, .divider').forEach(c => {
+    const k = c.classList.contains('divider') ? 'divider' : c.getAttribute('data-key');
+    if (k) m.set(k, c.getBoundingClientRect().top - top);
+  });
+  return m;
+};
+// v491: FLIP the roster after a re-render — a card that moved (the
+// order changed, or it crossed the divider) animates from its old
+// spot to its new one, exactly like the live-reorder drag. This is
+// what makes ACTIVATE animate (it is a reorder, not a jump) and what
+// makes a remote reorder (the DM dragging on their screen) animate on
+// this screen instead of jumping. Only cards that actually moved get
+// a transform, so a render that changes nothing (a highlight toggle,
+// a status change) does not animate.
+const flipKeyed = (el, oldRects) => {
+  if (!oldRects || !oldRects.size) return;
+  const top = el.getBoundingClientRect().top;
+  el.querySelectorAll('.player, .divider').forEach(card => {
+    const k = card.classList.contains('divider') ? 'divider' : card.getAttribute('data-key');
+    if (!k) return;
+    const old = oldRects.get(k);
+    if (old === undefined) return;
+    const dy = old - (card.getBoundingClientRect().top - top);
+    if (Math.abs(dy) < 1) return;
+    card.style.transition = 'none';
+    card.style.transform = 'translateY(' + dy + 'px)';
+    void card.offsetHeight;
+    card.style.transition = '';
+    card.style.transform = '';
+  });
+};
 // The insertion index (into the nodes without the dragged card) for
 // the pointer Y. v480: the divider is just another node — its
 // midpoint is the boundary between above and below the line, so
@@ -973,7 +1037,7 @@ async function renderRoster(metadata){
     // the card as finished, at the top of the finished section.
     const finSet = enc.active ? new Set(enc.finished) : new Set();
     const activateBtn = (key, isSel) => (enc.active && isSel && !finSet.has(key))
-      ? '<button type="button" class="activate-btn" data-activate="' + esc(key) + '" title="ACTIVATE"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>'
+      ? '<button type="button" class="activate-btn" data-activate="' + esc(key) + '" title="ACTIVATE"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>'
       : '';
     // v481: token cards render like character cards, but the stats
     // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
@@ -998,8 +1062,10 @@ async function renderRoster(metadata){
         + '<div class="player-info"><div class="player-name">' + esc(tokenDisplayName(t)) + '</div>'
         + grid
         + '</div>'
+        + '<div class="card-right">'
         + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
         + activateBtn(entry.key, isSel)
+        + '</div>'
         + '</div>'
         + statusBadgesFor(tokenStatusesFor(t.id))
         + '</div>';
@@ -1071,8 +1137,10 @@ async function renderRoster(metadata){
       + grid
       + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
       + '</div>'
+      + '<div class="card-right">'
       + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
       + activateBtn(key, isSel)
+      + '</div>'
       + '</div>'
       + statusBadges(d)
       + '</div>';
@@ -1081,6 +1149,9 @@ async function renderRoster(metadata){
   // divider — cards that already acted go below it. The split is by
   // the finished set (not by position), so a character who joins
   // mid-encounter lands above the line (not finished yet).
+  // v491: record the cards' positions before the rebuild, so the
+  // FLIP below can animate the ones that moved.
+  const oldRects = snapshotKeyedRects(el);
   if (enc.active){
     const fin = new Set(enc.finished);
     const pending = entries.filter(p => !fin.has(p.key));
@@ -1091,6 +1162,9 @@ async function renderRoster(metadata){
   } else {
     el.innerHTML = entries.map(cardHtml).join('');
   }
+  // v491: animate the cards that moved (ACTIVATE, a remote drag by
+  // the DM) — like the live-reorder drag, not a jump.
+  flipKeyed(el, oldRects);
   el.querySelectorAll('[data-bind]').forEach(btn => {
     btn.addEventListener('click', () => { const bkey = btn.getAttribute('data-bind'); if (bkey) bindSelectedToken(bkey); });
   });
@@ -1113,14 +1187,24 @@ async function renderRoster(metadata){
   });
   // v475: clicking the avatar selects the bound token on the map — it
   // becomes the active selection (local to this player, everyone can).
-  // v489: the click also pans the viewport so the token ends up in
-  // the centre of the screen (same zoom).
+  // v491: a single click only selects; the pan to centre the token
+  // is on double-click — two clicks on the same avatar within
+  // 350 ms, tracked in module state (lastAvatarClick) so a re-render
+  // between the clicks (the select triggers one) does not lose the
+  // second click. This also works for a double-tap on a phone, where
+  // the dblclick event is unreliable.
   el.querySelectorAll('[data-select-token]').forEach(btn => {
     btn.addEventListener('click', () => {
       const tid = btn.getAttribute('data-select-token');
       if (!tid) return;
       try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
-      panToToken(tid);
+      const now = Date.now();
+      if (lastAvatarClick.tid === tid && now - lastAvatarClick.at < 350){
+        lastAvatarClick = { tid: null, at: 0 };
+        panToToken(tid);
+      } else {
+        lastAvatarClick = { tid, at: now };
+      }
     });
   });
   // v489: the ACTIVATE button marks a selected pending card as
