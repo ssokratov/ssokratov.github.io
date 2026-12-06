@@ -219,10 +219,13 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // live from room metadata (lancer-tracker/p/*). The "Открыть трекер" button
 // stays on top so it is always within reach, including on phones.
 // v474: per-device open prefs (localStorage, shared with the tracker —
-// same origin). Fullscreen defaults ON, auto-open defaults OFF. The
-// v433 blanket no-auto-open rule is replaced by the opt-in pref: the
-// popover loads on every room entry, but the modal only fires when the
-// user turned auto-open on for this device.
+// same origin). Fullscreen defaults ON, auto-open defaults OFF —
+// v513: auto-open defaults ON on phones (isPhoneDevice), so a phone
+// opens the tracker immediately, fullscreen, on first room entry.
+// The v433 blanket no-auto-open rule is replaced by the opt-in pref:
+// the popover loads on every room entry, but the modal only fires when
+// the user turned auto-open on for this device (or the device is a
+// phone with no stored choice yet).
 const MODAL_ID = 'lancer-tracker/modal';
 const OBR_META_PREFIX = 'lancer-tracker/p/';
 const BIND_PREFIX = 'lancer-tracker/bind/';
@@ -470,11 +473,31 @@ let isDragging = false;
 // closed) so the bind/delete controls stay hidden until the role is
 // confirmed.
 let myRole = 'PLAYER';
+// v513: is this a phone? navigator.userAgentData.mobile (Chromium /
+// Android WebView) or the classic UA tokens (iPhone, Android Mobile).
+// pointer:coarse is deliberately NOT used — it is true for tablets
+// too, and an iPad reads as a desktop here (its UA looks like a Mac).
+function isPhoneDevice(){
+  try {
+    if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+  } catch (e){}
+  try {
+    if (/Mobi|iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)) return true;
+  } catch (e){}
+  return false;
+}
 function obrPrefFullScreen(){
   try { return localStorage.getItem('lancer-tracker/fullScreen') !== '0'; } catch (e){ return true; }
 }
 function obrPrefAutoOpen(){
-  try { return localStorage.getItem('lancer-tracker/autoOpen') === '1'; } catch (e){ return false; }
+  // v513: a stored choice always wins. With no stored value yet, a
+  // phone auto-opens (the tracker opens immediately, fullscreen);
+  // a desktop does not.
+  try {
+    const v = localStorage.getItem('lancer-tracker/autoOpen');
+    if (v !== null) return v === '1';
+  } catch (e){}
+  return isPhoneDevice();
 }
 async function openTracker(){
   try {
@@ -531,6 +554,9 @@ function showMsg(text){
 // v474: per-device open prefs (localStorage) — fullscreen ON by
 // default (off opens a 620x800 windowed modal), auto-open OFF by
 // default (opt-in; supersedes the v433 blanket no-auto-open rule).
+// v513: auto-open defaults ON on phones with no stored choice yet
+// (isPhoneDevice in both the popover and obr-sync.js) — a phone
+// opens the tracker immediately, fullscreen, on first room entry.
 // v473: no "Токен привязан." message on a successful bind — the bound
 // token avatar is obvious enough, the status line stays for errors
 // only. v472: the GM's delete button only shows when no token is bound

@@ -144,9 +144,23 @@ async function initObrSync(){
   // toggle is on — opening the tracker must not create a phantom pilot
   // for the DM. State lives in localStorage (per device), default OFF.
   let rosterOptIn = false;
+  // v513: is this a phone? Same logic as the popover's isPhoneDevice —
+  // userAgentData.mobile (Chromium / Android WebView) or the classic UA
+  // tokens. pointer:coarse is deliberately NOT used (true for tablets
+  // too); an iPad reads as a desktop here.
+  function isPhoneDevice(){
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+    } catch (e){}
+    try {
+      if (/Mobi|iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)) return true;
+    } catch (e){}
+    return false;
+  }
   // v474: tracker-open prefs — fullscreen ON by default, auto-open OFF.
+  // v513: auto-open defaults ON on phones (isPhoneDevice).
   let fullScreenOpt = true;
-  let autoOpenOpt = false;
+  let autoOpenOpt = isPhoneDevice();
   function isBlankSheet(){
     const pilot = (S.pilot && S.pilot.name) || '';
     const mech = (S.mech && S.mech.name) || '';
@@ -1044,8 +1058,12 @@ async function initObrSync(){
   applyRosterToggle();
   // v474: read the per-device open prefs (fullscreen ON unless '0',
   // auto-open ON only when '1') and reflect them in the checkboxes.
+  // v513: with no stored auto-open value yet, a phone defaults ON.
   try { fullScreenOpt = localStorage.getItem(LS_FULLSCREEN) !== '0'; } catch (e){}
-  try { autoOpenOpt = localStorage.getItem(LS_AUTOOPEN) === '1'; } catch (e){}
+  try {
+    const v = localStorage.getItem(LS_AUTOOPEN);
+    autoOpenOpt = v !== null ? v === '1' : isPhoneDevice();
+  } catch (e){}
   applyOpenToggles();
   showObrBlock();
   // On open, pull the room state if it is newer than this sheet (another
