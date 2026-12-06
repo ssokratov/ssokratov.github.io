@@ -12,9 +12,10 @@
   .player-main { display:flex; gap:10px; align-items:flex-start; }
   .avatar-col { flex:0 0 72px; display:flex; flex-direction:column; gap:4px; }
   .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; background:#171c24; }
-  .avatar-btn { width:72px; height:72px; padding:0; border:0; background:none; cursor:pointer; position:relative; border-radius:8px; }
+  .avatar-btn { width:72px; height:72px; padding:0; border:0; background:none; cursor:pointer; border-radius:8px; }
   .avatar-btn .avatar { display:block; }
-  .avatar-btn::after { content:'✕'; position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:rgba(0,0,0,.65); color:#e8ecf1; font:700 10px/16px Roboto, sans-serif; text-align:center; }
+  .avatar-wrap { position:relative; width:72px; height:72px; }
+  .avatar-unbind { position:absolute; top:2px; right:2px; width:16px; height:16px; padding:0; border:0; border-radius:50%; background:rgba(0,0,0,.65); color:#e8ecf1; font:700 10px/16px Roboto, sans-serif; text-align:center; cursor:pointer; }
   .avatar-ph { width:72px; height:72px; border-radius:8px; background:#171c24; border:1px dashed #2c3542; color:#9aa7b5; font:700 8px/1.3 Roboto, sans-serif; cursor:pointer; padding:4px; box-sizing:border-box; }
   .avatar-ph-static { cursor:default; }
   .avatar-del { width:72px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
@@ -145,6 +146,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v475: unbinding is the GM-only × in the avatar's corner (a real
+// button, not a pseudo-element) — clicking the avatar itself selects
+// the bound token on the map (OBR.player.select, everyone).
 // v474: per-device open prefs (localStorage) — fullscreen ON by
 // default (off opens a 620x800 windowed modal), auto-open OFF by
 // default (opt-in; supersedes the v433 blanket no-auto-open rule).
@@ -315,7 +319,8 @@ function tokenImageFor(binding){
   if (!binding || !cachedItems) return null;
   if (binding.tokenId && cachedItems[binding.tokenId]){
     const u = cachedItems[binding.tokenId].image && cachedItems[binding.tokenId].image.url;
-    if (u) return { url: u, healed: false };
+    // v475: always return the token id — the avatar click selects it.
+    if (u) return { url: u, healed: false, tokenId: binding.tokenId };
   }
   if (binding.tokenName){
     const byName = Object.values(cachedItems).filter(it => it.name === binding.tokenName);
@@ -378,20 +383,25 @@ async function renderRoster(metadata){
       OBR.room.setMetadata({ [bkey]: { tokenId: found.tokenId, tokenName: binding.tokenName || '' } }).catch(() => {});
     }
     // v456: only the GM binds/unbinds — players see a plain avatar (or
-    // a static "no token" placeholder) with no click target.
+    // a static "no token" placeholder). v475: clicking the avatar
+    // selects the bound token on the map (everyone); unbinding is the
+    // GM-only × in the avatar's corner, not the whole avatar.
     const isGM = myRole === 'GM';
+    const selectBtn = (found && found.tokenId)
+      ? '<button type="button" class="avatar-btn" data-select-token="' + esc(found.tokenId) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
+      : '<img class="avatar" src="' + esc(found.url) + '" alt="">';
     const avatar = found
       ? (isGM
-        ? '<button type="button" class="avatar-btn" data-unbind="' + esc(bkey) + '" title="Отвязать токен"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
-        : '<img class="avatar" src="' + esc(found.url) + '" alt="">')
+        ? '<div class="avatar-wrap">' + selectBtn + '<button type="button" class="avatar-unbind" data-unbind="' + esc(bkey) + '" title="Отвязать токен">✕</button></div>'
+        : selectBtn)
       : (isGM
         ? '<button type="button" class="avatar-ph" data-bind="' + esc(bkey) + '">ASSIGN SELECTED TOKEN</button>'
         : '<div class="avatar-ph avatar-ph-static">Нет токена</div>');
     // v472: the GM's delete button sits under the avatar — it hides the
     // card (an absent player) by writing a hidden stub to the room key.
     // It only shows when no token is bound (found is null): to delete a
-    // card the GM must unbind the token first (click the avatar), and
-    // the delete button appears under the ASSIGN placeholder.
+    // card the GM must unbind the token first (click the × on the
+    // avatar), and the delete button appears under the ASSIGN placeholder.
     const delBtn = (isGM && !found) ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
     // v471: the stats are three rows now — HP | current/max |
     // shields (Structure), Heat | current/max | nuclear (Reactor
@@ -428,6 +438,15 @@ async function renderRoster(metadata){
       if (!bkey) return;
       // Unbind by writing an empty binding — the placeholder comes back.
       OBR.room.setMetadata({ [bkey]: { tokenId: '', tokenName: '' } }).catch(() => {});
+    });
+  });
+  // v475: clicking the avatar selects the bound token on the map — it
+  // becomes the active selection (local to this player, everyone can).
+  el.querySelectorAll('[data-select-token]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tid = btn.getAttribute('data-select-token');
+      if (!tid) return;
+      try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
     });
   });
   // v456: the GM removes an absent player from the roster — a hidden
