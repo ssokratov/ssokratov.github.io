@@ -138,11 +138,13 @@ async function openTracker(){
   try {
     if (obrPrefFullScreen()){
       await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
+      // Fullscreen covers the room — close the roster popover.
+      OBR.action.close();
     } else {
-      // Windowed modal — the tracker layout is 600px wide.
+      // Windowed modal — leave the roster popover open so the
+      // initiative stays visible beside the tracker.
       await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', width: 620, height: 800 });
     }
-    OBR.action.close();
   } catch (e){
     showMsg('Не удалось открыть трекер: ' + (e && e.message ? e.message : e));
   }
@@ -158,6 +160,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v478: the roster popover stays open when the tracker opens
+// windowed (the initiative must stay visible); it only closes for
+// fullscreen.
 // v477: the roster is also the initiative tracker — a ⋮⋮ handle on
 // the right of every card drags it into activation order (HTML5 DnD,
 // mouse; everyone can drag). The order lives in room metadata
