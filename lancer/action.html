@@ -21,7 +21,7 @@
   ::-webkit-scrollbar-thumb:horizontal { min-width:10px; }
   ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
   * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
-  #openBtn { display:block; width:auto; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 12px 12px; }
+  #openBtn { display:block; width:100%; box-sizing:border-box; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 0 12px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border-radius:0; padding:5px 10px; margin-bottom:5px; }
   /* v479: FLIP transition for the live-reorder drag. */
@@ -128,17 +128,11 @@
   .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
   .badge-ico { width:16px; height:16px; vertical-align:middle; margin-right:4px; transform:translateY(-1px); }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
-  /* v493: pan diagnostics — the last pan attempt's coordinates, so
-     the user can see (and screenshot) what the pan actually did.
-     Hidden until a pan runs. */
-  #panDebug { font:11px/1.4 monospace; color:#9aa7b5; padding:4px 10px; word-break:break-all; }
-  #panDebug:empty { display:none; }
 </style>
 </head>
 <body>
 <div id="encPanel"></div>
 <div id="roster"></div>
-<div id="panDebug"></div>
 <p id="msg" hidden></p>
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
@@ -289,14 +283,9 @@ let lastAvatarClick = { tid: null, at: 0 };
 // Setting position = token centre directly (v489, v491) is what made
 // the view fly to the map's top-left corner.
 async function panToToken(tokenId){
-  const dbg = (s) => {
-    try { console.log('[lancer-pan]', s); } catch (e){}
-    const el = document.getElementById('panDebug');
-    if (el) el.textContent = s;
-  };
   try {
     const bounds = await OBR.scene.items.getItemBounds([tokenId]);
-    if (!bounds || !bounds.center){ dbg('pan: no bounds for ' + tokenId); return; }
+    if (!bounds || !bounds.center) return;
     // Convert the token's world centre to screen-space.
     const boundsAbsoluteCenter = await OBR.viewport.transformPoint(bounds.center);
     // The centre of the viewport in screen-space.
@@ -310,15 +299,8 @@ async function panToToken(tokenId){
     // Invert and scale to get the viewport position offset.
     const viewportScale = await OBR.viewport.getScale();
     const viewportPosition = { x: relativeCenter.x * -viewportScale, y: relativeCenter.y * -viewportScale };
-    const r = (n) => Math.round(n);
-    const vpBefore = await OBR.viewport.getPosition();
-    dbg('pan tok(' + r(bounds.center.x) + ',' + r(bounds.center.y) + ') scr(' + r(boundsAbsoluteCenter.x) + ',' + r(boundsAbsoluteCenter.y) + ') tgt(' + r(viewportPosition.x) + ',' + r(viewportPosition.y) + ') vp(' + r(vpBefore.x) + ',' + r(vpBefore.y) + ') s' + viewportScale.toFixed(2) + ' -> ...');
     await OBR.viewport.animateTo({ scale: viewportScale, position: viewportPosition });
-    const vpAfter = await OBR.viewport.getPosition();
-    dbg('pan tok(' + r(bounds.center.x) + ',' + r(bounds.center.y) + ') scr(' + r(boundsAbsoluteCenter.x) + ',' + r(boundsAbsoluteCenter.y) + ') tgt(' + r(viewportPosition.x) + ',' + r(viewportPosition.y) + ') vp(' + r(vpBefore.x) + ',' + r(vpBefore.y) + ') -> vp(' + r(vpAfter.x) + ',' + r(vpAfter.y) + ') s' + viewportScale.toFixed(2));
-  } catch (e){
-    dbg('pan error: ' + (e && e.message ? e.message : e));
-  }
+  } catch (e){}
 }
 // v489: ACTIVATE — mark a pending card as finished, placing it at the
 // top of the finished section (just below the divider, above the
