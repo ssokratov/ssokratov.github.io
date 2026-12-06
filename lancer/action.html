@@ -131,7 +131,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
-// v472: the GM's delete button only shows when no token is bound — to
+// v473: no "Токен привязан." message on a successful bind — the bound
+// token avatar is obvious enough, the status line stays for errors
+// only. v472: the GM's delete button only shows when no token is bound
 // delete a card the GM must unbind the token first (click the avatar),
 // then the button appears under the ASSIGN placeholder. v471: Evasion
 // space-between on the spanning cell — Evasion is NOT a grid cell in
@@ -318,7 +320,8 @@ async function bindSelectedToken(bkey){
   if (!token){ showMsg('Выбранное — не токен. Выбери картинку токена на карте.'); return; }
   try {
     await OBR.room.setMetadata({ [bkey]: { tokenId: token.id, tokenName: token.name || '' } });
-    showMsg('Токен привязан.');
+    // v473: no "Токен привязан." message — the bound token avatar is
+    // obvious enough, the status line stays for errors only.
   } catch (e){ showMsg('Не удалось привязать токен: ' + (e && e.message ? e.message : e)); }
 }
 let rosterTimer = null;
