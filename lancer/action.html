@@ -122,20 +122,24 @@
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
-  /* v504: token cards are one line — the name and the status tags
-  share a row (they wrap only if there are very many statuses).
+  /* v505: the name line — the name and the status tags share a row
+  (they wrap only if there are very many statuses). Tokens are one
+  line total (just this row); characters have a stats line below.
   The token avatar is 28px (was 44px), sized for that one line. */
-  .token-line { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+  .name-line { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
   .player.is-token .avatar-col { flex-basis:28px; }
   .player.is-token .avatar, .player.is-token .avatar-btn, .player.is-token .avatar-wrap, .player.is-token .avatar-ph { width:28px; height:28px; }
   .player.is-token .avatar-unbind { width:12px; height:12px; font:700 8px/12px Roboto, sans-serif; }
-  /* v503: one stats/statuses line under the name — Structure and
-  Stress as "4 🛡️" / "2 ☢️" (characters only) plus the status tags.
-  It wraps when there are many statuses (a 3rd line is fine). The
-  stat-grid (HP / Heat / Evasion / E-Def) is gone — HP and Heat live
-  in Owl Trackers now, Evasion and E-Def too (hidden on the map). */
+  /* v505: the stats line (characters only) — "8 ❤️ 4 🛡️ • 0 🌡️
+  4 ☢️": HP, Structure, a dot separator, Heat, Stress. HP and Heat
+  live in Owl Trackers too; Evasion and E-Def stay there only
+  (hidden on the map). A value of 2 or less draws red (.st-low);
+  heat at half of capacity or more shimmers with the Danger Zone
+  colors (.dz, dzGlow). */
   .stat-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:2px; }
   .st { font-size:13px; font-weight:700; white-space:nowrap; }
+  .st-low { color:#ff6b6b; }
+  .st-sep { color:#6b7a8d; font-size:13px; font-weight:700; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
   .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 6px; font-size:12px; white-space:nowrap; }
@@ -629,15 +633,17 @@ const STATUS_GLYPH = {
 // read the map markers, tokenStatusesFor). v503: returns the badge
 // spans only (no wrapping div) — the caller puts them in the
 // stat-line with the stats. Shortened: icon only, or the first
-// letter when the status has no icon (Danger Zone / Down and Out /
-// Burn). The full name is always in the DOM (hidden by CSS) and
-// appears when the card is selected — so it shows instantly with
-// the highlight, no re-render wait. Hover still shows the tooltip.
-// v504: Danger Zone always draws first, before all other badges.
+// letter when the status has no icon (Down and Out / Burn). The full
+// name is always in the DOM (hidden by CSS) and appears when the
+// card is selected — so it shows instantly with the highlight, no
+// re-render wait. Hover still shows the tooltip.
+// v505: Danger Zone is NOT drawn in the roster at all — the heat
+// value shimmers with the Danger Zone colors instead when heat is
+// half of capacity or more. (v504 drew it first; superseded.)
 function statusBadgesFor(list){
-  if (!list.length) return '';
-  const ordered = list.includes('Danger Zone') ? ['Danger Zone', ...list.filter(s => s !== 'Danger Zone')] : list;
-  return ordered.map(s => {
+  const filtered = list.filter(s => s !== 'Danger Zone');
+  if (!filtered.length) return '';
+  return filtered.map(s => {
     const info = STATUS_RU[s];
     const tip = info ? esc(info.ru + ': ' + info.d) : '';
     const title = tip ? ' title="' + tip + '"' : '';
@@ -650,9 +656,6 @@ function statusBadgesFor(list){
     const ico = STATUS_GLYPH[s] || '';
     // v503: no icon — the shortened tag shows the first letter.
     const letter = ico ? '' : '<span class="badge-letter">' + esc(String(s).charAt(0)) + '</span>';
-    // v451: Danger Zone is a tag at the bottom after all — but it
-    // keeps shimmering (dzGlow) instead of a plain colored border.
-    if (s === 'Danger Zone') return '<span class="badge dz"' + title + '>' + ico + letter + '<span class="badge-name">' + esc(s) + '</span></span>';
     const c = STATUS_COLORS[s] || '#ffb000';
     return '<span class="badge" style="color:' + c + ';border-color:' + c + '"' + title + '>' + ico + letter + '<span class="badge-name">' + esc(s) + '</span></span>';
   }).join('');
@@ -1127,7 +1130,7 @@ async function renderRoster(metadata){
       // v504: token cards are one line — the name and the status tags
       // share a row, and the avatar is 28px. No stats at all.
       return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '" data-select-token="' + esc(t.id) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
-        + '<div class="player-info"><div class="token-line"><span class="player-name">' + esc(tokenDisplayName(t)) + '</span>'
+        + '<div class="player-info"><div class="name-line"><span class="player-name">' + esc(tokenDisplayName(t)) + '</span>'
         + badges
         + '</div></div>'
         + '<div class="card-right">'
@@ -1179,23 +1182,30 @@ async function renderRoster(metadata){
     // card the GM must unbind the token first (click the × on the
     // avatar), and the delete button appears under the ASSIGN placeholder.
     const delBtn = (isGM && !found) ? '<button type="button" class="avatar-del" data-del="' + esc(key) + '" title="Убрать из ростера">Удалить</button>' : '';
-    // v503: one stats/statuses line — Structure and Stress as
-    // "4 🛡️" / "2 ☢️" plus the status tags. HP, Heat, Evasion and
-    // E-Def are gone from the roster (they live in Owl Trackers now);
-    // Overshield is gone from the roster too (its blue counter stays
-    // on the map via Owl Trackers). Normally the card is two lines:
-    // the name and this line; many statuses wrap to a third line.
+    // v505: the name line carries the statuses now (like the token
+    // cards) — the stats line below is "8 ❤️ 4 🛡️ • 0 🌡️ 4 ☢️":
+    // HP, Structure, a dot separator, Heat, Stress. HP, Structure
+    // and Stress draw red at 2 or less; heat shimmers with the
+    // Danger Zone colors (dzGlow) at half of capacity or more.
+    // Danger Zone itself is not drawn in the roster at all.
     const numOrDash = (n) => (typeof n === 'number' ? String(n) : '—');
+    const lowCls = (n) => (typeof n === 'number' && n <= 2 ? ' st-low' : '');
+    const heatMax = (typeof d.heatMax === 'number' && d.heatMax > 0) ? d.heatMax : 0;
+    const heatHot = (typeof d.heat === 'number' && heatMax > 0 && d.heat * 2 >= heatMax) ? ' dz' : '';
     const statLine = '<div class="stat-line">'
-      + '<span class="st">' + numOrDash(d.structure) + ' 🛡️</span>'
-      + '<span class="st">' + numOrDash(d.stress) + ' ☢️</span>'
-      + statusBadges(d)
+      + '<span class="st' + lowCls(d.hp) + '">' + numOrDash(d.hp) + ' ❤️</span>'
+      + '<span class="st' + lowCls(d.structure) + '">' + numOrDash(d.structure) + ' 🛡️</span>'
+      + '<span class="st-sep">•</span>'
+      + '<span class="st' + heatHot + '">' + numOrDash(d.heat) + ' 🌡️</span>'
+      + '<span class="st' + lowCls(d.stress) + '">' + numOrDash(d.stress) + ' ☢️</span>'
       + '</div>';
     // v489: a character card is selected when its bound token is
     // selected on the map — same yellow highlight as a token card.
     const isSel = !!(found && found.tokenId && selectedIds.has(found.tokenId));
     return '<div class="player' + (isSel ? ' selected' : '') + '" data-key="' + esc(key) + '"' + (found && found.tokenId ? ' data-select-token="' + esc(found.tokenId) + '"' : '') + '><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
-      + '<div class="player-info"><div class="player-name">' + name + '</div>'
+      + '<div class="player-info"><div class="name-line"><span class="player-name">' + name + '</span>'
+      + statusBadges(d)
+      + '</div>'
       + statLine
       + '</div>'
       + '<div class="card-right">'
