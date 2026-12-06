@@ -711,7 +711,7 @@
      Replaces the floating badge (v427), which got in the way on phones.
      v440: also holds the roster opt-in toggle. */
   .obr-block { margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); display:flex; flex-direction:column; align-items:stretch; gap:8px; }
-  .obr-top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .obr-close-btn { width:100%; }
   .obr-roster-toggle { display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; }
   .obr-roster-toggle input { width:18px; height:18px; accent-color:var(--hud-amber); }
   .obr-status { font-size:13px; font-weight:700; color:var(--dim); }
@@ -1199,11 +1199,10 @@
     <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="importJSON(event)">
     <input type="file" id="compconImportFile" accept="application/json,.json" style="display:none" onchange="importCompconJSON(event)">
     <div class="obr-block" id="obrBlock" style="display:none">
-      <div class="obr-top">
-        <div class="obr-status" id="obrStatusLine"><span class="bad">●</span> Owlbear: нет связи</div>
-        <button class="btn" type="button" onclick="obrCloseTracker()">← Вернуться в Owlbear</button>
-      </div>
+      <button class="btn obr-close-btn" type="button" onclick="obrCloseTracker()">← Вернуться в Owlbear</button>
       <label class="obr-roster-toggle"><input type="checkbox" id="obrRosterToggle"> Показывать меня в ростере</label>
+      <label class="obr-roster-toggle"><input type="checkbox" id="obrFullScreenToggle"> Открывать трекер на весь экран</label>
+      <label class="obr-roster-toggle"><input type="checkbox" id="obrAutoOpenToggle"> Автоматически открывать трекер при входе</label>
       <div class="obr-status" id="obrTokenLine">Токен: не привязан</div>
     </div>
   </div>
@@ -1343,7 +1342,7 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v473</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v474</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
 <script src="./db.js"></script>
 <script src="./pilot_gear_db.js"></script>

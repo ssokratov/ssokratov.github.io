@@ -1,3 +1,8 @@
+// v474: per-device open prefs next to the roster toggle (Rules tab,
+// OBR block) — "Открывать трекер на весь экран" (localStorage,
+// default ON) and "Автоматически открывать трекер при входе"
+// (default OFF); the popover reads them. The sync status line is gone
+// (removed at the user's word) and the close button is full width.
 // v427: Owlbear Rodeo sync (prototype) — HP + statuses <-> room metadata.
 // Runs ONLY when the page is embedded in Owlbear (OBR.isAvailable). In a
 // standalone tab this module does nothing and the tracker works as before.
@@ -64,33 +69,29 @@ const LS_UPDATED_AT = 'lancer-tracker/updatedAt';
 // v440: roster opt-in state (localStorage, per device) + the default
 // blank sheet's pilot name (a blank payload must never overwrite a real one).
 const LS_ROSTER_OPTIN = 'lancer-tracker/rosterOptIn';
+// v474: per-device tracker-open prefs (localStorage) — fullscreen
+// defaults ON, auto-open defaults OFF.
+const LS_FULLSCREEN = 'lancer-tracker/fullScreen';
+const LS_AUTOOPEN = 'lancer-tracker/autoOpen';
 const BLANK_PILOT = 'Алёша Попович';
 // The modal id must match action.html (MODAL_ID) — the close button on the
 // Rules tab calls OBR.modal.close with it.
 const OBR_MODAL_ID = 'lancer-tracker/modal';
 
 if (OBR.isAvailable) {
-  OBR.onReady(() => { initObrSync().catch(() => { setObrStatus(false); }); });
+  OBR.onReady(() => { initObrSync().catch(() => { showObrBlock(); }); });
 }
 
 // No-op outside Owlbear; initObrSync replaces it with the real closer.
 window.obrCloseTracker = function(){};
-// v431: no floating badge anymore (it got in the way on phones) — the sync
-// status lives in the Owlbear block on the Rules tab (#obrBlock), unhidden
-// by the sync module only when embedded in Owlbear.
-function setObrStatus(ok, name){
+// v474: the sync status line is gone (removed at the user's word) —
+// this only unhides the OBR block on the Rules tab now.
+function showObrBlock(){
   try {
     const block = document.getElementById('obrBlock');
-    const line = document.getElementById('obrStatusLine');
-    if (!block || !line) return;
+    if (!block) return;
     block.style.display = '';
-    line.innerHTML = ok
-      ? '<span class="ok">●</span> Owlbear: синк включён' + (name ? ' · ' + escapeHtml(name) : '')
-      : '<span class="bad">●</span> Owlbear: нет связи';
-  } catch (e){ /* status must never break the tracker */ }
-}
-function escapeHtml(s){
-  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  } catch (e){ /* the block must never break the tracker */ }
 }
 // v444: token sync status — the Owlbear block shows what the Owl Trackers
 // sync is doing, so a silent failure is visible without devtools. Every
@@ -143,6 +144,9 @@ async function initObrSync(){
   // toggle is on — opening the tracker must not create a phantom pilot
   // for the DM. State lives in localStorage (per device), default OFF.
   let rosterOptIn = false;
+  // v474: tracker-open prefs — fullscreen ON by default, auto-open OFF.
+  let fullScreenOpt = true;
+  let autoOpenOpt = false;
   function isBlankSheet(){
     const pilot = (S.pilot && S.pilot.name) || '';
     const mech = (S.mech && S.mech.name) || '';
@@ -157,6 +161,15 @@ async function initObrSync(){
     try {
       const box = document.getElementById('obrRosterToggle');
       if (box) box.checked = rosterOptIn;
+    } catch (e){}
+  }
+  // v474: reflect the fullscreen / auto-open prefs in their checkboxes.
+  function applyOpenToggles(){
+    try {
+      const fs = document.getElementById('obrFullScreenToggle');
+      if (fs) fs.checked = fullScreenOpt;
+      const ao = document.getElementById('obrAutoOpenToggle');
+      if (ao) ao.checked = autoOpenOpt;
     } catch (e){}
   }
   async function setRosterOptIn(on){
@@ -216,8 +229,8 @@ async function initObrSync(){
       const data = payload();
       await OBR.room.setMetadata({ [key]: data });
       try { localStorage.setItem(LS_UPDATED_AT, String(data.updatedAt)); } catch (e){}
-      setObrStatus(true, myName);
-    } catch (e){ setObrStatus(false, myName); }
+      showObrBlock();
+    } catch (e){ showObrBlock(); }
   }
   // v441: carry the token binding along when the character key changes
   // (rename) — the new card keeps the token avatar.
@@ -263,7 +276,7 @@ async function initObrSync(){
       // The sheet now holds the remote numbers — its timestamp is the
       // remote one, not "now" (save() just stamped now; overwrite it).
       try { localStorage.setItem(LS_UPDATED_AT, String(data.updatedAt || Date.now())); } catch (e){}
-      setObrStatus(true, myName);
+      showObrBlock();
       return true;
     } finally { applyingRemote = false; }
   }
@@ -964,6 +977,14 @@ async function initObrSync(){
     const box = document.getElementById('obrRosterToggle');
     if (box) box.addEventListener('change', () => { setRosterOptIn(box.checked).catch(() => {}); });
   } catch (e){}
+  // v474: the fullscreen / auto-open toggles in the OBR block (Rules
+  // tab) — per-device prefs in localStorage, read by the popover.
+  try {
+    const fs = document.getElementById('obrFullScreenToggle');
+    if (fs) fs.addEventListener('change', () => { fullScreenOpt = fs.checked; try { localStorage.setItem(LS_FULLSCREEN, fullScreenOpt ? '1' : '0'); } catch (e){} });
+    const ao = document.getElementById('obrAutoOpenToggle');
+    if (ao) ao.addEventListener('change', () => { autoOpenOpt = ao.checked; try { localStorage.setItem(LS_AUTOOPEN, autoOpenOpt ? '1' : '0'); } catch (e){} });
+  } catch (e){}
 
   OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey()]); onBindingMeta(metadata, false).catch(() => {}); });
   // The Rules tab close button ("← Вернуться в Owlbear") — fullscreen
@@ -1000,7 +1021,12 @@ async function initObrSync(){
   }
   lastRosterKey = myKey();
   applyRosterToggle();
-  setObrStatus(true, myName);
+  // v474: read the per-device open prefs (fullscreen ON unless '0',
+  // auto-open ON only when '1') and reflect them in the checkboxes.
+  try { fullScreenOpt = localStorage.getItem(LS_FULLSCREEN) !== '0'; } catch (e){}
+  try { autoOpenOpt = localStorage.getItem(LS_AUTOOPEN) === '1'; } catch (e){}
+  applyOpenToggles();
+  showObrBlock();
   // On open, pull the room state if it is newer than this sheet (another
   // device of mine may hold the freshest numbers); otherwise push local.
   // A plain push-on-open used to clobber the other device's newer numbers.

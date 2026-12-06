@@ -103,8 +103,11 @@ import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // v434: the action popover is the party roster — one card per player, read
 // live from room metadata (lancer-tracker/p/*). The "Открыть трекер" button
 // stays on top so it is always within reach, including on phones.
-// v433: NO auto-open — the popover page loads on every room load while the
-// extension is enabled, so an onReady openTracker() would fire the modal.
+// v474: per-device open prefs (localStorage, shared with the tracker —
+// same origin). Fullscreen defaults ON, auto-open defaults OFF. The
+// v433 blanket no-auto-open rule is replaced by the opt-in pref: the
+// popover loads on every room entry, but the modal only fires when the
+// user turned auto-open on for this device.
 const MODAL_ID = 'lancer-tracker/modal';
 const OBR_META_PREFIX = 'lancer-tracker/p/';
 const BIND_PREFIX = 'lancer-tracker/bind/';
@@ -112,9 +115,20 @@ const BIND_PREFIX = 'lancer-tracker/bind/';
 // closed) so the bind/delete controls stay hidden until the role is
 // confirmed.
 let myRole = 'PLAYER';
+function obrPrefFullScreen(){
+  try { return localStorage.getItem('lancer-tracker/fullScreen') !== '0'; } catch (e){ return true; }
+}
+function obrPrefAutoOpen(){
+  try { return localStorage.getItem('lancer-tracker/autoOpen') === '1'; } catch (e){ return false; }
+}
 async function openTracker(){
   try {
-    await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
+    if (obrPrefFullScreen()){
+      await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', fullScreen: true });
+    } else {
+      // Windowed modal — the tracker layout is 600px wide.
+      await OBR.modal.open({ id: MODAL_ID, url: '/lancer/index.html', width: 620, height: 800 });
+    }
     OBR.action.close();
   } catch (e){
     showMsg('Не удалось открыть трекер: ' + (e && e.message ? e.message : e));
@@ -131,6 +145,9 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v474: per-device open prefs (localStorage) — fullscreen ON by
+// default (off opens a 620x800 windowed modal), auto-open OFF by
+// default (opt-in; supersedes the v433 blanket no-auto-open rule).
 // v473: no "Токен привязан." message on a successful bind — the bound
 // token avatar is obvious enough, the status line stays for errors
 // only. v472: the GM's delete button only shows when no token is bound
@@ -435,6 +452,9 @@ OBR.onReady(async () => {
     OBR.scene.items.onChange(scheduleRosterRefresh);
     window.addEventListener('resize', fitHeight);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitHeight());
+    // v474: auto-open the tracker on room entry when the per-device
+    // pref is on (off by default).
+    if (obrPrefAutoOpen()) openTracker().catch(() => {});
   } catch (e){ /* the roster must never break the open button */ }
 });
 </script>
