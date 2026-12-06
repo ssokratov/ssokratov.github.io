@@ -39,7 +39,12 @@
   .enc-btns { display:flex; gap:6px; align-items:center; }
   .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; border:0; color:#e8ecf1; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
   .enc-btn:hover { color:#ffb000; }
-  .enc-btn.enc-end.armed { width:auto; padding:0 10px; color:#ff6b6b; font-size:11px; white-space:nowrap; }
+  /* v483: the End confirm replaces the whole panel — the question
+  in red on the left, YES (red) and NO as text buttons, pushed to
+  the right edge, with an outline so they read as buttons. */
+  .enc-text.enc-confirm { color:#ff6b6b; }
+  .enc-btn.enc-confirm-btn { width:auto; padding:0 12px; border:1px solid #6b7a8d; }
+  .enc-btn.enc-yes { color:#ff6b6b; }
   /* v481: token cards (any map token added to the initiative) show
   the token name in red, so they are easy to tell apart from the
   white character cards. */
@@ -231,16 +236,14 @@ async function removeTokenCard(tokenId){
   } catch (e){}
 }
 let endArmed = false;
-let endArmTimer = null;
 function disarmEnd(){
   endArmed = false;
-  if (endArmTimer){ clearTimeout(endArmTimer); endArmTimer = null; }
 }
 // v479: the encounter panel — one short row: the state text (caps,
 // English) on the left, the buttons on the right. Everyone can run
-// it (no GM guard). The End button arms on first click (red END
-// ENCOUNTER label, 5s to confirm) so it is not hit by accident
-// instead of Next Round.
+// it (no GM guard). v483: the End button swaps the whole panel for
+// an END ENCOUNTER? confirm (YES / NO, no timer) so it is not hit
+// by accident instead of Next Round.
 const ENC_ICON_PLAY = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
 const ENC_ICON_SAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>';
 // v480: Next Round is the proper "next track" icon (triangle + bar),
@@ -258,16 +261,21 @@ function renderEncPanel(enc, entries){
       + addBtn
       + '<button type="button" class="enc-btn" data-enc="start" title="start encounter">' + ENC_ICON_PLAY + '</button>'
       + '</span></div>';
+  } else if (endArmed){
+    // v483: the End confirm replaces the whole panel — the question
+    // in red on the left, YES and NO pushed to the right edge.
+    // No timer: it stays until YES or NO is pressed.
+    panel.innerHTML = '<div class="enc-panel"><span class="enc-text enc-confirm">END ENCOUNTER?</span><span class="enc-btns">'
+      + '<button type="button" class="enc-btn enc-confirm-btn enc-yes" data-enc="end-yes" title="end encounter">YES</button>'
+      + '<button type="button" class="enc-btn enc-confirm-btn" data-enc="end-no" title="keep the encounter">NO</button>'
+      + '</span></div>';
   } else {
-    const endBtn = endArmed
-      ? '<button type="button" class="enc-btn enc-end armed" data-enc="end" title="end encounter">END ENCOUNTER</button>'
-      : '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>';
     // v481: End Encounter and Next Round are swapped — End sits
     // before Next now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
       + addBtn
       + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
-      + endBtn
+      + '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>'
       + '<button type="button" class="enc-btn" data-enc="next" title="next round">' + ENC_ICON_NEXT + '</button>'
       + '</span></div>';
   }
@@ -298,21 +306,19 @@ function renderEncPanel(enc, entries){
           [ENC_KEY]: { active:true, round:enc.round + 1, baseline:enc.baseline, finished:[] },
         }).catch(() => {});
       } else if (act === 'end'){
-        if (!endArmed){
-          endArmed = true;
-          btn.textContent = 'END ENCOUNTER';
-          btn.classList.add('armed');
-          endArmTimer = setTimeout(() => {
-            disarmEnd();
-            OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
-          }, 5000);
-        } else {
-          disarmEnd();
-          OBR.room.setMetadata({
-            [INIT_ORDER_KEY]: [...enc.baseline],
-            [ENC_KEY]: { active:false, round:0, baseline:[], finished:[] },
-          }).catch(() => {});
-        }
+        // v483: the square swaps the whole panel for the END
+        // ENCOUNTER? confirm (YES / NO, no timer).
+        endArmed = true;
+        renderEncPanel(enc, entries);
+      } else if (act === 'end-yes'){
+        disarmEnd();
+        OBR.room.setMetadata({
+          [INIT_ORDER_KEY]: [...enc.baseline],
+          [ENC_KEY]: { active:false, round:0, baseline:[], finished:[] },
+        }).catch(() => {});
+      } else if (act === 'end-no'){
+        disarmEnd();
+        renderEncPanel(enc, entries);
       }
     });
   });
