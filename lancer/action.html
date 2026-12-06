@@ -263,13 +263,16 @@ async function removeTokenCard(tokenId){
 // tracked in module state so a re-render between the two clicks
 // (the select triggers one) does not lose the second click.
 let lastAvatarClick = { tid: null, at: 0 };
-// v493: pan diagnostics — the pan still flies off somewhere, so
-// log the token position, the bounds centre, and the viewport
-// position/scale before and after the pan, both to the console and
-// to a #panDebug line in the popover, so the user can see (and
-// screenshot) what the pan actually did. The numbers will show
-// whether the token position itself is wrong or animateTo
-// interprets it wrong.
+// v494: the pan, done the way Pretty Sordid Initiative does it
+// (SeamusFinlayson/pretty-sordid-initiative, src/helpers/findItem.ts
+// focusItem — the user pointed at it: that module pans correctly).
+// The viewport position is NOT the token's world centre — it is a
+// screen-space offset. The correct value is computed by converting
+// the token's world centre to screen-space (transformPoint),
+// subtracting the screen centre, converting that offset back to
+// world-space (inverseTransformPoint), and multiplying by -scale.
+// Setting position = token centre directly (v489, v491) is what made
+// the view fly to the map's top-left corner.
 async function panToToken(tokenId){
   const dbg = (s) => {
     try { console.log('[lancer-pan]', s); } catch (e){}
@@ -277,32 +280,27 @@ async function panToToken(tokenId){
     if (el) el.textContent = s;
   };
   try {
-    let cx, cy, src;
-    const item = cachedItems && cachedItems[tokenId];
-    if (item && item.position){ cx = item.position.x; cy = item.position.y; src = 'item.position'; }
-    else {
-      const items = await OBR.scene.items.getItems([tokenId]);
-      const it = items && items[0];
-      if (it && it.position){ cx = it.position.x; cy = it.position.y; src = 'getItems.position'; }
-      else {
-        const bounds = await OBR.scene.items.getItemBounds([tokenId]);
-        if (!bounds || !bounds.center){ dbg('pan: no position for ' + tokenId); return; }
-        cx = bounds.center.x; cy = bounds.center.y; src = 'bounds.center';
-      }
-    }
-    const vpBefore = await OBR.viewport.getPosition();
-    const scaleBefore = await OBR.viewport.getScale();
-    const vw = await OBR.viewport.getWidth();
-    const vh = await OBR.viewport.getHeight();
-    const bounds = await OBR.scene.items.getItemBounds([tokenId]).catch(() => null);
-    const bc = bounds && bounds.center ? ('(' + Math.round(bounds.center.x) + ',' + Math.round(bounds.center.y) + ')') : 'n/a';
+    const bounds = await OBR.scene.items.getItemBounds([tokenId]);
+    if (!bounds || !bounds.center){ dbg('pan: no bounds for ' + tokenId); return; }
+    // Convert the token's world centre to screen-space.
+    const boundsAbsoluteCenter = await OBR.viewport.transformPoint(bounds.center);
+    // The centre of the viewport in screen-space.
+    const viewportWidth = await OBR.viewport.getWidth();
+    const viewportHeight = await OBR.viewport.getHeight();
+    const viewportCenter = { x: viewportWidth / 2, y: viewportHeight / 2 };
+    // Offset the token centre by the viewport centre (screen pixels).
+    const absoluteCenter = { x: boundsAbsoluteCenter.x - viewportCenter.x, y: boundsAbsoluteCenter.y - viewportCenter.y };
+    // Convert that screen offset back to world-space.
+    const relativeCenter = await OBR.viewport.inverseTransformPoint(absoluteCenter);
+    // Invert and scale to get the viewport position offset.
+    const viewportScale = await OBR.viewport.getScale();
+    const viewportPosition = { x: relativeCenter.x * -viewportScale, y: relativeCenter.y * -viewportScale };
     const r = (n) => Math.round(n);
-    const before = 'pan tok(' + r(cx) + ',' + r(cy) + ')[' + src + '] bnd' + bc + ' vp(' + r(vpBefore.x) + ',' + r(vpBefore.y) + ') s' + scaleBefore.toFixed(2) + ' ' + r(vw) + 'x' + r(vh);
-    dbg(before + ' -> ...');
-    await OBR.viewport.animateTo({ position: { x: cx, y: cy }, scale: scaleBefore });
+    const vpBefore = await OBR.viewport.getPosition();
+    dbg('pan tok(' + r(bounds.center.x) + ',' + r(bounds.center.y) + ') scr(' + r(boundsAbsoluteCenter.x) + ',' + r(boundsAbsoluteCenter.y) + ') tgt(' + r(viewportPosition.x) + ',' + r(viewportPosition.y) + ') vp(' + r(vpBefore.x) + ',' + r(vpBefore.y) + ') s' + viewportScale.toFixed(2) + ' -> ...');
+    await OBR.viewport.animateTo({ scale: viewportScale, position: viewportPosition });
     const vpAfter = await OBR.viewport.getPosition();
-    const scaleAfter = await OBR.viewport.getScale();
-    dbg(before + ' -> vp(' + r(vpAfter.x) + ',' + r(vpAfter.y) + ') s' + scaleAfter.toFixed(2));
+    dbg('pan tok(' + r(bounds.center.x) + ',' + r(bounds.center.y) + ') scr(' + r(boundsAbsoluteCenter.x) + ',' + r(boundsAbsoluteCenter.y) + ') tgt(' + r(viewportPosition.x) + ',' + r(viewportPosition.y) + ') vp(' + r(vpBefore.x) + ',' + r(vpBefore.y) + ') -> vp(' + r(vpAfter.x) + ',' + r(vpAfter.y) + ') s' + viewportScale.toFixed(2));
   } catch (e){
     dbg('pan error: ' + (e && e.message ? e.message : e));
   }
@@ -1080,7 +1078,7 @@ async function renderRoster(metadata){
         + '<div class="sg-ev"><span class="sg-label">Evasion:</span><span class="sg-value">8</span></div>'
         + '<div class="sg-ed"><span class="sg-label">E-Def:</span><span class="sg-value">8</span></div>'
         + '</div>';
-      return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
+      return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '" data-select-token="' + esc(t.id) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
         + '<div class="player-info"><div class="player-name">' + esc(tokenDisplayName(t)) + '</div>'
         + grid
         + '</div>'
@@ -1154,7 +1152,7 @@ async function renderRoster(metadata){
     // v489: a character card is selected when its bound token is
     // selected on the map — same yellow highlight as a token card.
     const isSel = !!(found && found.tokenId && selectedIds.has(found.tokenId));
-    return '<div class="player' + (isSel ? ' selected' : '') + '" data-key="' + esc(key) + '"><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
+    return '<div class="player' + (isSel ? ' selected' : '') + '" data-key="' + esc(key) + '"' + (found && found.tokenId ? ' data-select-token="' + esc(found.tokenId) + '"' : '') + '><div class="player-main"><div class="avatar-col">' + avatar + delBtn + '</div>'
       + '<div class="player-info"><div class="player-name">' + name + '</div>'
       + grid
       + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
@@ -1209,15 +1207,23 @@ async function renderRoster(metadata){
   });
   // v475: clicking the avatar selects the bound token on the map — it
   // becomes the active selection (local to this player, everyone can).
+  // v495: clicking ANYWHERE on the card selects it — the text, the
+  // stats, the empty space — not just the avatar. The handler lives
+  // on the .player card (data-select-token) and the avatar click
+  // bubbles up to it, so there is a single handler and no double
+  // counting. A click on a control (ACTIVATE, the drag handle,
+  // unbind, delete, ASSIGN) is that control's own action, not a
+  // select, so those are skipped.
   // v491: a single click only selects; the pan to centre the token
-  // is on double-click — two clicks on the same avatar within
+  // is on double-click — two clicks on the same card within
   // 350 ms, tracked in module state (lastAvatarClick) so a re-render
   // between the clicks (the select triggers one) does not lose the
   // second click. This also works for a double-tap on a phone, where
   // the dblclick event is unreliable.
-  el.querySelectorAll('[data-select-token]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const tid = btn.getAttribute('data-select-token');
+  el.querySelectorAll('.player[data-select-token]').forEach(card => {
+    card.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-activate], .drag-handle, [data-unbind], [data-untoken], [data-del], [data-bind]')) return;
+      const tid = card.getAttribute('data-select-token');
       if (!tid) return;
       try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
       const now = Date.now();
