@@ -23,7 +23,11 @@
   .avatar-del { width:72px; padding:3px 0; font:600 11px Roboto, sans-serif; color:#ff6b6b; background:none; border:1px solid #5c2b2b; border-radius:6px; cursor:pointer; }
   /* v479: the drag handle stretches the full card height (the grip
   is centred vertically) so there is a tall grab target. */
-  .drag-handle { flex:0 0 12px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; }
+  .drag-handle { flex:0 0 12px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; touch-action:none; }
+  /* v482: during a pointer-events drag the cursor is a steady
+  "grabbing" everywhere (no native DnD cursor, so it never
+  flickers to the red "no drop" circle). */
+  body.roster-dragging, body.roster-dragging * { cursor:grabbing !important; }
   .drag-handle:active { cursor:grabbing; }
   .player.dragging { opacity:.45; }
   /* v479: the encounter panel — one short row at the top of the
@@ -197,7 +201,7 @@ async function addSelectedTokens(){
     const cur = tokenEntries(m);
     const have = new Set(cur.map(t => t.id));
     const fresh = tokens.filter(t => !have.has(t.id));
-    if (!fresh.length){ showMsg('Этот токен уже в инициативе.'); return; }
+    if (!fresh.length) return; // v482: already there — no message, just do nothing
     const add = fresh.map(t => ({ id: t.id, name: t.name || 'Токен', imageUrl: (t.image && t.image.url) || '' }));
     const order = (Array.isArray(m[INIT_ORDER_KEY]) ? m[INIT_ORDER_KEY].filter(k => typeof k === 'string') : []);
     for (const a of add) order.push(tokenKey(a.id));
@@ -593,13 +597,20 @@ let dragKey = null;
 let dragCard = null;
 let lastTo = -1;
 let curEnc = { active:false, round:0, baseline:[], finished:[] };
-// v480: dropCommitted — the drop handler sets it when it writes the
-// order; dragend commits as a fallback when the drop never fired
-// (released where the drop was not allowed), so the card stays where
-// the live reorder put it instead of snapping back. dragOrigKeys is
-// the DOM order at dragstart, to tell whether anything moved.
+let renderGen = 0;
+// v482: pointer-events drag (replaces HTML5 drag-and-drop). The
+// browser's native DnD cursor flickered between "move" and the red
+// "no drop" circle, and it stopped tracking once the pointer left
+// the window. With pointer capture the drag keeps tracking the
+// pointer's Y even when it is dragged right outside the popover,
+// and the cursor is a steady "grabbing" set by CSS (no native DnD
+// cursor at all). The pointermove/pointerup listeners live on the
+// document (attached once here — not in renderRoster, or they would
+// pile up). The pointerdown listener lives on the handles
+// (recreated on every render) and only starts the drag.
 let dropCommitted = false;
 let dragOrigKeys = null;
+let dragPointerId = null;
 const rosterNodes = (el) => [...el.querySelectorAll('.player, .divider')];
 const domKeys = (el) => [...el.querySelectorAll('.player')].map(c => c.getAttribute('data-key')).filter(Boolean);
 const domFinished = (el) => {
@@ -643,18 +654,11 @@ const insertionIndex = (el, clientY) => {
   }
   return nodes.length;
 };
-// v480: the dragover/drop pair lives on the whole document, not just
-// #roster — so the drop is allowed (and the card stays put) wherever
-// the pointer is on release, and the cursor never shows the red
-// "no drop" circle inside the popover. The dragged card is moved
-// live in the DOM as the pointer moves.
-document.addEventListener('dragover', (e) => {
-  if (!dragKey || !dragCard) return;
-  const el = document.getElementById('roster');
-  if (!el) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
-  const to = insertionIndex(el, e.clientY);
+// Move the dragged card live to the insertion index for the
+// pointer Y. The divider is just another node — its midpoint is
+// the boundary between above and below the line.
+function moveDraggedTo(el, clientY){
+  const to = insertionIndex(el, clientY);
   if (to === lastTo) return;
   lastTo = to;
   const oldRects = snapshotRects(el);
@@ -662,20 +666,68 @@ document.addEventListener('dragover', (e) => {
   if (to >= nodes.length) el.appendChild(dragCard);
   else el.insertBefore(dragCard, nodes[to]);
   flipFrom(el, oldRects);
-});
-document.addEventListener('drop', (e) => {
-  if (!dragKey || !dragCard) return;
-  const el = document.getElementById('roster');
-  if (!el) return;
-  e.preventDefault();
+}
+// Commit the live DOM order (and the finished set, while an
+// encounter is active) to room metadata.
+function commitDragOrder(el){
   const keys = domKeys(el);
   const update = { [INIT_ORDER_KEY]: keys };
   if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(el) };
   OBR.room.setMetadata(update).catch(() => {});
-  dropCommitted = true;
+}
+function endDrag(){
+  if (dragCard) dragCard.classList.remove('dragging');
+  const el = document.getElementById('roster');
+  if (el){
+    el.querySelectorAll('.player, .divider').forEach(c => {
+      c.style.transform = '';
+      c.style.transition = '';
+    });
+  }
+  document.body.classList.remove('roster-dragging');
+  dragKey = null;
+  dragCard = null;
+  dragPointerId = null;
+  dropCommitted = false;
+  dragOrigKeys = null;
+  isDragging = false;
+  lastTo = -1;
+  // Catch up on any update that arrived mid-drag.
+  OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
+}
+// v482: pointermove keeps firing on the captured handle even when
+// the pointer is dragged outside the popover (horizontally), so
+// the card still follows the pointer's Y. The cursor is the CSS
+// "grabbing" from body.roster-dragging — no native DnD cursor, so
+// it never flickers to the red "no drop" circle.
+document.addEventListener('pointermove', (e) => {
+  if (!dragCard || e.pointerId !== dragPointerId) return;
+  const el = document.getElementById('roster');
+  if (!el) return;
+  moveDraggedTo(el, e.clientY);
 });
+function finishDragPointer(e){
+  if (!dragCard || e.pointerId !== dragPointerId) return;
+  const el = document.getElementById('roster');
+  if (el && dragOrigKeys){
+    const keys = domKeys(el);
+    if (keys.join(',') !== dragOrigKeys.join(',')) commitDragOrder(el);
+  }
+  endDrag();
+}
+document.addEventListener('pointerup', finishDragPointer);
+document.addEventListener('pointercancel', finishDragPointer);
 async function renderRoster(metadata){
   if (isDragging) return; // v477: never re-render mid-drag
+  // v482: the render generation — renderRoster awaits
+  // refreshSceneItems between rendering the panel and setting the
+  // roster innerHTML, so two overlapping renders could interleave:
+  // the newer one renders the panel (ROUND N) and the roster (with
+  // the divider and the token cards), then the older one resumes
+  // and overwrites the roster with its stale innerHTML while the
+  // panel stays ROUND N. The generation counter aborts a stale
+  // render after the await so it cannot overwrite a newer one.
+  const gen = ++renderGen;
   const el = document.getElementById('roster');
   const enc = encState(metadata);
   curEnc = enc; // v479: the live drag/drop handlers read this
@@ -708,6 +760,7 @@ async function renderRoster(metadata){
     return;
   }
   if (!cachedItems) await refreshSceneItems();
+  if (gen !== renderGen) return; // v482: a newer render started — abort, do not overwrite it
   const cardHtml = (entry) => {
     // v481: token cards render like character cards, but the stats
     // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
@@ -731,7 +784,7 @@ async function renderRoster(metadata){
         + '<div class="player-info"><div class="player-name">' + esc(t.name || 'Токен') + '</div>'
         + grid
         + '</div>'
-        + '<div class="drag-handle" draggable="true" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+        + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
         + '</div></div>';
     }
     const { key, d } = entry;
@@ -753,9 +806,16 @@ async function renderRoster(metadata){
     // selects the bound token on the map (everyone); unbinding is the
     // GM-only × in the avatar's corner, not the whole avatar.
     const isGM = myRole === 'GM';
+    // v482: the else branch used to read found.url when found was
+    // null (a character with no bound token), which threw a
+    // TypeError and aborted the whole render — that is why the
+    // divider and the token cards never appeared even though the
+    // encounter was active and the token was already in the
+    // metadata. selectBtn is only used when found is truthy, so the
+    // null case now returns '' instead of crashing.
     const selectBtn = (found && found.tokenId)
       ? '<button type="button" class="avatar-btn" data-select-token="' + esc(found.tokenId) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(found.url) + '" alt=""></button>'
-      : '<img class="avatar" src="' + esc(found.url) + '" alt="">';
+      : (found ? '<img class="avatar" src="' + esc(found.url) + '" alt="">' : '');
     const avatar = found
       ? (isGM
         ? '<div class="avatar-wrap">' + selectBtn + '<button type="button" class="avatar-unbind" data-unbind="' + esc(bkey) + '" title="Отвязать токен">✕</button></div>'
@@ -791,7 +851,7 @@ async function renderRoster(metadata){
       + grid
       + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
       + '</div>'
-      + '<div class="drag-handle" draggable="true" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+      + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
       + '</div>'
       + statusBadges(d)
       + '</div>';
@@ -849,56 +909,27 @@ async function renderRoster(metadata){
       OBR.room.setMetadata({ [rkey]: { visible: false } }).then(() => showMsg('Игрок убран из ростера.')).catch(() => {});
     });
   });
-  // v479: the handle on the right reorders the card (live reorder +
-  // FLIP — see the module-level dragover/drop on #roster). Everyone
-  // can drag. HTML5 drag-and-drop (mouse); touch dragging is not
-  // supported. The default drag ghost is hidden (transparent 1x1)
-  // so the card in the list is the only visual.
+  // v482: the handle starts a pointer-events drag (not HTML5
+  // DnD). Pointer capture keeps the drag tracking even when the
+  // pointer leaves the popover horizontally — the card still
+  // follows the pointer's Y. Everyone can drag.
   el.querySelectorAll('.drag-handle').forEach(h => {
-    h.addEventListener('dragstart', (e) => {
+    h.addEventListener('pointerdown', (e) => {
       const card = h.closest('.player');
       if (!card) return;
-      dragKey = card.getAttribute('data-key');
-      if (!dragKey) return;
+      const key = card.getAttribute('data-key');
+      if (!key) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return; // left button only
+      dragKey = key;
       dragCard = card;
+      dragPointerId = e.pointerId;
+      dragOrigKeys = domKeys(el);
       isDragging = true;
       lastTo = -1;
-      dropCommitted = false;
-      dragOrigKeys = domKeys(el);
-      e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', dragKey); } catch (err){}
-      try {
-        const ghost = new Image();
-        ghost.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-        e.dataTransfer.setDragImage(ghost, 0, 0);
-      } catch (err){}
+      try { h.setPointerCapture(e.pointerId); } catch (err){}
       card.classList.add('dragging');
-    });
-    h.addEventListener('dragend', () => {
-      // v480: if the drop never fired (released where the drop was
-      // not allowed), commit the live order here so the card stays
-      // where it is instead of snapping back.
-      if (!dropCommitted && dragOrigKeys){
-        const keys = domKeys(el);
-        if (keys.join(',') !== dragOrigKeys.join(',')){
-          const update = { [INIT_ORDER_KEY]: keys };
-          if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(el) };
-          OBR.room.setMetadata(update).catch(() => {});
-        }
-      }
-      dragKey = null;
-      dragCard = null;
-      dragOrigKeys = null;
-      dropCommitted = false;
-      isDragging = false;
-      lastTo = -1;
-      el.querySelectorAll('.player, .divider').forEach(c => {
-        c.classList.remove('dragging');
-        c.style.transform = '';
-        c.style.transition = '';
-      });
-      // Catch up on any update that arrived mid-drag.
-      OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
+      document.body.classList.add('roster-dragging');
+      e.preventDefault();
     });
   });
   fitHeight();
