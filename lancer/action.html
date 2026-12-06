@@ -136,8 +136,12 @@
   now (the 12px override is gone) and shows on card hover or
   selection, like the ACTIVATE button. */
   .player.is-token.is-hidden { opacity:40%; }
-  .player.is-token .avatar-unbind { visibility:hidden; }
-  .player.is-token.selected .avatar-unbind, .player.is-token:hover .avatar-unbind { visibility:visible; }
+  /* v526: the Unbind × is hidden by default on every card (tokens
+  since v521, character cards now too) and shows on card hover or
+  selection — selection keeps it reachable on phones, which have
+  no hover. */
+  .player .avatar-unbind { visibility:hidden; }
+  .player.selected .avatar-unbind, .player:hover .avatar-unbind { visibility:visible; }
   /* v505: the stats line (characters only) — "8 ❤️ 4 🛡️ • 0 🌡️
   4 ☢️": HP, Structure, a dot separator, Heat, Stress. HP and Heat
   live in Owl Trackers too; Evasion and E-Def stay there only
