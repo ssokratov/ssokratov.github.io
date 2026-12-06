@@ -122,6 +122,13 @@
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
+  /* v504: token cards are one line — the name and the status tags
+  share a row (they wrap only if there are very many statuses).
+  The token avatar is 28px (was 44px), sized for that one line. */
+  .token-line { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+  .player.is-token .avatar-col { flex-basis:28px; }
+  .player.is-token .avatar, .player.is-token .avatar-btn, .player.is-token .avatar-wrap, .player.is-token .avatar-ph { width:28px; height:28px; }
+  .player.is-token .avatar-unbind { width:12px; height:12px; font:700 8px/12px Roboto, sans-serif; }
   /* v503: one stats/statuses line under the name — Structure and
   Stress as "4 🛡️" / "2 ☢️" (characters only) plus the status tags.
   It wraps when there are many statuses (a 3rd line is fine). The
@@ -626,9 +633,11 @@ const STATUS_GLYPH = {
 // Burn). The full name is always in the DOM (hidden by CSS) and
 // appears when the card is selected — so it shows instantly with
 // the highlight, no re-render wait. Hover still shows the tooltip.
+// v504: Danger Zone always draws first, before all other badges.
 function statusBadgesFor(list){
   if (!list.length) return '';
-  return list.map(s => {
+  const ordered = list.includes('Danger Zone') ? ['Danger Zone', ...list.filter(s => s !== 'Danger Zone')] : list;
+  return ordered.map(s => {
     const info = STATUS_RU[s];
     const tip = info ? esc(info.ru + ': ' + info.d) : '';
     const title = tip ? ' title="' + tip + '"' : '';
@@ -1115,11 +1124,12 @@ async function renderRoster(metadata){
           : '<button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button>')
         : '<div class="avatar-ph avatar-ph-static">Нет токена</div>';
       const badges = statusBadgesFor(tokenStatusesFor(t.id));
-      const statLine = badges ? '<div class="stat-line">' + badges + '</div>' : '';
+      // v504: token cards are one line — the name and the status tags
+      // share a row, and the avatar is 28px. No stats at all.
       return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '" data-select-token="' + esc(t.id) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
-        + '<div class="player-info"><div class="player-name">' + esc(tokenDisplayName(t)) + '</div>'
-        + statLine
-        + '</div>'
+        + '<div class="player-info"><div class="token-line"><span class="player-name">' + esc(tokenDisplayName(t)) + '</span>'
+        + badges
+        + '</div></div>'
         + '<div class="card-right">'
         + activateBtn(entry.key)
         + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
