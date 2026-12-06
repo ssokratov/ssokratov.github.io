@@ -674,12 +674,15 @@ function moveDraggedTo(el, clientY){
   flipFrom(el, oldRects);
 }
 // Commit the live DOM order (and the finished set, while an
-// encounter is active) to room metadata.
+// encounter is active) to room metadata. Returns the write promise
+// so the caller can catch up on remote updates after the write
+// lands — a getMetadata before the write lands reads the old order
+// and flashes the card back to it.
 function commitDragOrder(el){
   const keys = domKeys(el);
   const update = { [INIT_ORDER_KEY]: keys };
   if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(el) };
-  OBR.room.setMetadata(update).catch(() => {});
+  return OBR.room.setMetadata(update);
 }
 function endDrag(){
   if (dragCard) dragCard.classList.remove('dragging');
@@ -698,8 +701,10 @@ function endDrag(){
   dragOrigKeys = null;
   isDragging = false;
   lastTo = -1;
-  // Catch up on any update that arrived mid-drag.
-  OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
+  // v484: the release only cleans up — no re-render here. The card
+  // already sits where the live reorder put it; a re-render from a
+  // getMetadata racing the setMetadata would flash it back to the
+  // old place. The catch-up lives in finishDragPointer.
 }
 // v482: pointermove keeps firing on the captured handle even when
 // the pointer is dragged outside the popover (horizontally), so
@@ -717,7 +722,19 @@ function finishDragPointer(e){
   const el = document.getElementById('roster');
   if (el && dragOrigKeys){
     const keys = domKeys(el);
-    if (keys.join(',') !== dragOrigKeys.join(',')) commitDragOrder(el);
+    if (keys.join(',') !== dragOrigKeys.join(',')){
+      // v484: the order moved — write it, then catch up on any
+      // remote update that arrived mid-drag AFTER the write lands,
+      // so the re-render sees the new order, not the old one.
+      // (The write error is swallowed so the re-sync still runs.)
+      commitDragOrder(el).catch(() => {})
+        .then(() => OBR.room.getMetadata())
+        .then(m => renderRoster(m))
+        .catch(() => {});
+    } else {
+      // Nothing moved — no write pending, so the catch-up is safe now.
+      OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
+    }
   }
   endDrag();
 }
