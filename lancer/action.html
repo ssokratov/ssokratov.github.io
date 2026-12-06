@@ -153,19 +153,25 @@
   .st-sep { color:#6b7a8d; font-size:13px; font-weight:700; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
-  .badge { background:#171c24; border:1px solid; border-radius:50%; width:24px; height:24px; box-sizing:border-box; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; white-space:nowrap; }
+  .badge { background:#171c24; border:1px solid; border-radius:50%; width:24px; height:24px; box-sizing:border-box; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; white-space:nowrap; cursor:help; }
   /* v503: shortened tags — icon only, or the first letter when the
-  status has no icon. The full name is always in the DOM but hidden
-  until the card is selected, so it appears instantly with the
-  highlight (no re-render wait). v510: the collapsed tag is a
-  circle (24px) — with the icon it used to stretch into an oval;
-  a selected card expands it back to a pill with the full name. */
+  status has no icon. v510: the tag is a circle (24px) — with the
+  icon it used to stretch into an oval. v514: the badges NEVER
+  expand — not even on a selected card. The full name lives in the
+  custom tooltip now, not in the badge. */
   .badge-ico { width:16px; height:16px; }
-  .badge-name { display:none; }
-  .player.selected .badge { width:auto; height:auto; padding:2px 8px; border-radius:20px; }
-  .player.selected .badge-name { display:inline; }
-  .player.selected .badge-ico { margin-right:4px; }
-  .player.selected .badge-letter { display:none; }
+  /* v514: custom status tooltip — a fixed card that appears fast
+  (~100ms on hover, instantly on tap), bigger and formatted: the
+  English name in brackets in the status color, the Russian name,
+  then the description. It replaces the native title tooltip, whose
+  delay the browser controls and which cannot be styled. The
+  tooltip is pointer-events:none, so it never blocks the badge
+  underneath; it hides on mouseleave, on a tap elsewhere, on
+  roster scroll, and on re-render. */
+  #badgeTip { position:fixed; left:8px; right:8px; z-index:50; background:#1f2630; border:1px solid; border-radius:0; padding:8px 10px; box-shadow:0 4px 16px rgba(0,0,0,.5); pointer-events:none; }
+  #badgeTip[hidden] { display:none; }
+  #badgeTip .tip-title { font-size:15px; font-weight:700; line-height:1.3; }
+  #badgeTip .tip-desc { font-size:14px; line-height:1.4; color:#c8d0d8; margin-top:4px; }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
 </head>
@@ -173,6 +179,7 @@
 <div id="encPanel"></div>
 <div id="roster"></div>
 <p id="msg" hidden></p>
+<div id="badgeTip" hidden></div>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // v461: the HP current value is green (#51cf66, the tracker's HP
@@ -674,10 +681,11 @@ const STATUS_GLYPH = {
 // read the map markers, tokenStatusesFor). v503: returns the badge
 // spans only (no wrapping div) — the caller puts them in the
 // stat-line with the stats. Shortened: icon only, or the first
-// letter when the status has no icon (Down and Out / Burn). The full
-// name is always in the DOM (hidden by CSS) and appears when the
-// card is selected — so it shows instantly with the highlight, no
-// re-render wait. Hover still shows the tooltip.
+// letter when the status has no icon (Down and Out / Burn).
+// v514: no native title tooltip anymore, and no badge-name span —
+// the badge carries its status name in data-status, and the custom
+// tooltip (showBadgeTip) renders "[LOCK ON] Захват цели: ..." from
+// STATUS_RU. The badges never expand, not even on a selected card.
 // v505: Danger Zone is NOT drawn in the roster at all — the heat
 // value shimmers with the Danger Zone colors instead when heat is
 // half of capacity or more. (v504 drew it first; superseded.)
@@ -685,26 +693,102 @@ function statusBadgesFor(list){
   const filtered = list.filter(s => s !== 'Danger Zone');
   if (!filtered.length) return '';
   return filtered.map(s => {
-    const info = STATUS_RU[s];
-    const tip = info ? esc(info.ru + ': ' + info.d) : '';
-    const title = tip ? ' title="' + tip + '"' : '';
     // v466: the badge shows the same glyph as the map marker, but
     // in the badge's own status color and with no background (the
     // extension's black disc is removed, the glyph is currentColor).
-    // The tooltip is the Russian description — so the marker on the
-    // map matches the roster entry, and hovering explains what the
-    // status does.
     const ico = STATUS_GLYPH[s] || '';
     // v503: no icon — the shortened tag shows the first letter.
     const letter = ico ? '' : '<span class="badge-letter">' + esc(String(s).charAt(0)) + '</span>';
     const c = STATUS_COLORS[s] || '#ffb000';
-    return '<span class="badge" style="color:' + c + ';border-color:' + c + '"' + title + '>' + ico + letter + '<span class="badge-name">' + esc(s) + '</span></span>';
+    return '<span class="badge" style="color:' + c + ';border-color:' + c + '" data-status="' + esc(s) + '">' + ico + letter + '</span>';
   }).join('');
 }
 function statusBadges(d){
   const list = Array.isArray(d.statuses) ? d.statuses : [];
   return statusBadgesFor(list);
 }
+
+// v514: custom status tooltip. A single fixed card (#badgeTip) that
+// shows "[LOCK ON] Захват цели" + the Russian description. Hover
+// (mouse) shows it after ~100ms — far faster than the native title
+// tooltip, whose delay the browser controls; a tap (touch) shows it
+// instantly and toggles. The tooltip is pointer-events:none, so it
+// never blocks the badge underneath. It hides on mouseleave, on a
+// tap elsewhere, on roster scroll, and on re-render (the anchor
+// badge is rebuilt, so the position would be stale).
+let badgeTipTimer = null;
+let badgeTipFor = null;
+function showBadgeTip(badge){
+  const s = badge && badge.getAttribute('data-status');
+  if (!s) return;
+  const info = STATUS_RU[s];
+  const c = STATUS_COLORS[s] || '#ffb000';
+  const tip = document.getElementById('badgeTip');
+  if (!tip) return;
+  const en = esc(s.toUpperCase());
+  const ru = info ? esc(info.ru) : '';
+  const desc = info ? esc(info.d) : '';
+  tip.style.borderColor = c;
+  tip.innerHTML = '<div class="tip-title"><span style="color:' + c + '">[' + en + ']</span>' + (ru ? ' ' + ru : '') + '</div>'
+    + (desc ? '<div class="tip-desc">' + desc + '</div>' : '');
+  // Position: below the badge, clamped to the popover; above it when
+  // there is no room below. Measure after filling — the height
+  // depends on the text length.
+  tip.hidden = false;
+  tip.style.visibility = 'hidden';
+  const r = badge.getBoundingClientRect();
+  const th = tip.offsetHeight;
+  const vh = document.documentElement.clientHeight;
+  let top = r.bottom + 6;
+  if (top + th > vh - 8) top = Math.max(8, r.top - th - 6);
+  tip.style.top = top + 'px';
+  tip.style.visibility = '';
+  badgeTipFor = badge;
+}
+function hideBadgeTip(){
+  clearTimeout(badgeTipTimer);
+  badgeTipTimer = null;
+  badgeTipFor = null;
+  const tip = document.getElementById('badgeTip');
+  if (tip) tip.hidden = true;
+}
+// v514: the tooltip triggers — delegated on the roster (cards are
+// rebuilt on every render, so per-badge listeners would not survive).
+// Hover (mouse) shows after ~100ms; a tap shows instantly and toggles.
+(function(){
+  const roster = document.getElementById('roster');
+  if (!roster) return;
+  roster.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const b = e.target.closest('.badge');
+    if (!b || (e.relatedTarget && b.contains(e.relatedTarget))) return;
+    clearTimeout(badgeTipTimer);
+    badgeTipTimer = setTimeout(() => showBadgeTip(b), 100);
+  });
+  roster.addEventListener('pointerout', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const b = e.target.closest('.badge');
+    if (!b || (e.relatedTarget && b.contains(e.relatedTarget))) return;
+    hideBadgeTip();
+  });
+  roster.addEventListener('click', (e) => {
+    const b = e.target.closest('.badge');
+    if (!b) return;
+    // Tap only: a mouse click on a badge also lands here, but the
+    // hover already showed the tooltip — toggling on click would hide
+    // it right after showing, so only touch toggles.
+    if (e.pointerType && e.pointerType !== 'mouse'){
+      if (badgeTipFor === b) hideBadgeTip();
+      else { clearTimeout(badgeTipTimer); showBadgeTip(b); }
+    }
+  });
+  // The badge moves away when the roster scrolls — hide the tooltip.
+  roster.addEventListener('scroll', () => hideBadgeTip(), { passive:true });
+  // A tap anywhere else dismisses a tap-opened tooltip.
+  document.addEventListener('click', (e) => {
+    if (badgeTipFor && !e.target.closest('.badge')) hideBadgeTip();
+  });
+})();
 
 // v441: one roster card per CHARACTER — the binding is per character too.
 // The payload carries charKey (the suffix); old payloads without it fall
@@ -1071,6 +1155,7 @@ document.addEventListener('pointerup', finishDragPointer);
 document.addEventListener('pointercancel', finishDragPointer);
 async function renderRoster(metadata){
   if (isDragging) return; // v477: never re-render mid-drag
+  hideBadgeTip(); // v514: the badges are rebuilt — a shown tooltip's anchor is gone and its position stale
   // v482: the render generation — renderRoster awaits
   // refreshSceneItems, so two overlapping renders could interleave:
   // the newer one renders the panel (ROUND N) and the roster (with
@@ -1325,7 +1410,7 @@ async function renderRoster(metadata){
   // the dblclick event is unreliable.
   el.querySelectorAll('.player[data-select-token]').forEach(card => {
     card.addEventListener('click', (ev) => {
-      if (ev.target.closest('[data-activate], .drag-handle, [data-unbind], [data-untoken], [data-del], [data-bind]')) return;
+      if (ev.target.closest('[data-activate], .drag-handle, [data-unbind], [data-untoken], [data-del], [data-bind], .badge')) return;
       const tid = card.getAttribute('data-select-token');
       if (!tid) return;
       try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
