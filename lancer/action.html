@@ -8,9 +8,9 @@
   body { margin:0; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; box-sizing:border-box; }
   #openBtn { display:block; width:auto; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 12px 12px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
-  .player { border-radius:8px; padding:5px 10px; margin-bottom:5px; }
+  .player { border-radius:0; padding:5px 10px; margin-bottom:5px; }
   /* v479: FLIP transition for the live-reorder drag. */
-  .player { transition:transform 180ms ease; }
+  .player { transition:transform 360ms ease; }
   .player-main { display:flex; gap:10px; align-items:flex-start; }
   .avatar-col { flex:0 0 72px; display:flex; flex-direction:column; gap:4px; }
   .avatar { width:72px; height:72px; border-radius:8px; object-fit:cover; }
@@ -32,9 +32,10 @@
   body.roster-dragging, body.roster-dragging * { cursor:grabbing !important; }
   .drag-handle:active { cursor:grabbing; }
   .player.dragging { opacity:.45; }
-  /* v489: a selected token's card gets a yellowish background, so
-  the current selection is visible in the roster at a glance. */
-  .player.selected { background:rgba(255, 200, 0, 0.16); }
+  /* v493: a selected token's card gets a purple tint (the user's
+  exact colour), so the current selection is visible in the
+  roster at a glance. The cards are square — no rounded corners. */
+  .player.selected { background-color:color-mix(in srgb, rgb(187, 153, 255) 20%, transparent 80%); }
   /* v489: the ACTIVATE button — a power icon to the right of the
   drag handle, on a selected pending card in an active encounter.
   It marks the card as finished, at the top of the finished
@@ -75,7 +76,7 @@
   dragged over/under it, and it has more room above/below so a card
   is easy to drop into an empty side. v481: the lines are 2px and
   lighter, so the divider is unmistakable on the dark background. */
-  .divider { display:flex; align-items:center; gap:8px; margin:12px 0; padding:10px 0; transition:transform 180ms ease; }
+  .divider { display:flex; align-items:center; gap:8px; margin:12px 0; padding:10px 0; transition:transform 360ms ease; }
   .divider::before, .divider::after { content:''; flex:1; height:2px; background:#6b7a8d; }
   .divider-label { font:700 11px Roboto, sans-serif; letter-spacing:.5px; color:#9aa7b5; text-transform:uppercase; white-space:nowrap; }
   .player-info { flex:1; min-width:0; }
@@ -112,11 +113,17 @@
   .badge { background:#171c24; border:1px solid; border-radius:20px; padding:2px 8px; font-size:12px; white-space:nowrap; }
   .badge-ico { width:16px; height:16px; vertical-align:middle; margin-right:4px; transform:translateY(-1px); }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
+  /* v493: pan diagnostics — the last pan attempt's coordinates, so
+     the user can see (and screenshot) what the pan actually did.
+     Hidden until a pan runs. */
+  #panDebug { font:11px/1.4 monospace; color:#9aa7b5; padding:4px 10px; word-break:break-all; }
+  #panDebug:empty { display:none; }
 </style>
 </head>
 <body>
 <div id="encPanel"></div>
 <div id="roster"></div>
+<div id="panDebug"></div>
 <p id="msg" hidden></p>
 <button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
@@ -256,34 +263,49 @@ async function removeTokenCard(tokenId){
 // tracked in module state so a re-render between the two clicks
 // (the select triggers one) does not lose the second click.
 let lastAvatarClick = { tid: null, at: 0 };
-// v489: pan the viewport so the token ends up in the centre of the
-// screen, keeping the current zoom — animateTo with the token's
-// position and the current scale (animateToBounds would zoom to fit
-// the token instead).
-// v491: pan by the token item's own position (the centre of the
-// image in world coordinates), not getItemBounds — the bounds landed
-// near the scene origin, so the view flew to the map's top-left
-// corner. Falls back to the bounds' centre if the item is not
-// cached. v491: the pan is on DOUBLE-click now (see the avatar
-// click handler); a single click only selects.
+// v493: pan diagnostics — the pan still flies off somewhere, so
+// log the token position, the bounds centre, and the viewport
+// position/scale before and after the pan, both to the console and
+// to a #panDebug line in the popover, so the user can see (and
+// screenshot) what the pan actually did. The numbers will show
+// whether the token position itself is wrong or animateTo
+// interprets it wrong.
 async function panToToken(tokenId){
+  const dbg = (s) => {
+    try { console.log('[lancer-pan]', s); } catch (e){}
+    const el = document.getElementById('panDebug');
+    if (el) el.textContent = s;
+  };
   try {
-    let cx, cy;
+    let cx, cy, src;
     const item = cachedItems && cachedItems[tokenId];
-    if (item && item.position){ cx = item.position.x; cy = item.position.y; }
+    if (item && item.position){ cx = item.position.x; cy = item.position.y; src = 'item.position'; }
     else {
       const items = await OBR.scene.items.getItems([tokenId]);
       const it = items && items[0];
-      if (it && it.position){ cx = it.position.x; cy = it.position.y; }
+      if (it && it.position){ cx = it.position.x; cy = it.position.y; src = 'getItems.position'; }
       else {
         const bounds = await OBR.scene.items.getItemBounds([tokenId]);
-        if (!bounds || !bounds.center) return;
-        cx = bounds.center.x; cy = bounds.center.y;
+        if (!bounds || !bounds.center){ dbg('pan: no position for ' + tokenId); return; }
+        cx = bounds.center.x; cy = bounds.center.y; src = 'bounds.center';
       }
     }
-    const scale = await OBR.viewport.getScale();
-    await OBR.viewport.animateTo({ position: { x: cx, y: cy }, scale: scale });
-  } catch (e){}
+    const vpBefore = await OBR.viewport.getPosition();
+    const scaleBefore = await OBR.viewport.getScale();
+    const vw = await OBR.viewport.getWidth();
+    const vh = await OBR.viewport.getHeight();
+    const bounds = await OBR.scene.items.getItemBounds([tokenId]).catch(() => null);
+    const bc = bounds && bounds.center ? ('(' + Math.round(bounds.center.x) + ',' + Math.round(bounds.center.y) + ')') : 'n/a';
+    const r = (n) => Math.round(n);
+    const before = 'pan tok(' + r(cx) + ',' + r(cy) + ')[' + src + '] bnd' + bc + ' vp(' + r(vpBefore.x) + ',' + r(vpBefore.y) + ') s' + scaleBefore.toFixed(2) + ' ' + r(vw) + 'x' + r(vh);
+    dbg(before + ' -> ...');
+    await OBR.viewport.animateTo({ position: { x: cx, y: cy }, scale: scaleBefore });
+    const vpAfter = await OBR.viewport.getPosition();
+    const scaleAfter = await OBR.viewport.getScale();
+    dbg(before + ' -> vp(' + r(vpAfter.x) + ',' + r(vpAfter.y) + ') s' + scaleAfter.toFixed(2));
+  } catch (e){
+    dbg('pan error: ' + (e && e.message ? e.message : e));
+  }
 }
 // v489: ACTIVATE — mark a pending card as finished, placing it at the
 // top of the finished section (just below the divider, above the
@@ -794,7 +816,7 @@ const domFinished = (el) => {
 };
 // FLIP: record every card's (and the divider's) rect, move the
 // nodes, then animate each from its old spot to its new one
-// (transform 180ms in CSS). v480: the divider animates too, so it
+// (transform 360ms in CSS). v480: the divider animates too, so it
 // slides up/down with the cards instead of jumping.
 const snapshotRects = (el) => {
   const m = new Map();
