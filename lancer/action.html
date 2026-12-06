@@ -29,7 +29,6 @@
   ::-webkit-scrollbar-thumb:horizontal { min-width:10px; }
   ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
   * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
-  #openBtn { display:block; width:100%; box-sizing:border-box; flex:0 0 auto; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 0 12px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border-radius:0; padding:5px 10px; margin-bottom:5px; }
   /* v479: FLIP transition for the live-reorder drag. */
@@ -156,7 +155,6 @@
 <div id="encPanel"></div>
 <div id="roster"></div>
 <p id="msg" hidden></p>
-<button type="button" id="openBtn">Открыть трекер</button>
 <script type="module">
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 // v461: the HP current value is green (#51cf66, the tracker's HP
@@ -358,14 +356,23 @@ const ENC_ICON_SAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="cur
 // not the ">>" text.
 const ENC_ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>';
 const ENC_ICON_STOP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';
+// v502: the list icon for the OPEN TRACKER button — three lines with
+// dots, stroke-based like a list.
+const ENC_ICON_LIST = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>';
 function renderEncPanel(enc, entries){
   const panel = document.getElementById('encPanel');
   if (!panel) return;
   const orderKeys = entries.map(p => p.key);
   // v481: the "+" adds the selected map token(s) to the initiative.
   const addBtn = '<button type="button" class="enc-btn enc-add" data-enc="add" title="ADD SELECTED TOKEN(S)">+</button>';
+  // v502: the OPEN TRACKER button (list icon) sits first in the
+  // buttons group, in both states — active encounter and none. The
+  // bottom "Открыть трекер" button is gone entirely.
+  const openBtn = '<button type="button" class="enc-btn" data-enc="open" title="OPEN TRACKER">' + ENC_ICON_LIST + '</button>';
   if (!enc.active){
-    panel.innerHTML = '<div class="enc-panel"><span class="enc-text">NOT IN INITIATIVE</span><span class="enc-btns">'
+    // v502: no "NOT IN INITIATIVE" text — the left side stays empty.
+    panel.innerHTML = '<div class="enc-panel"><span class="enc-text"></span><span class="enc-btns">'
+      + openBtn
       + addBtn
       + '<button type="button" class="enc-btn" data-enc="start" title="start encounter">' + ENC_ICON_PLAY + '</button>'
       + '</span></div>';
@@ -381,6 +388,7 @@ function renderEncPanel(enc, entries){
     // v481: End Encounter and Next Round are swapped — End sits
     // before Next now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
+      + openBtn
       + addBtn
       + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
       + '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>'
@@ -390,7 +398,10 @@ function renderEncPanel(enc, entries){
   panel.querySelectorAll('[data-enc]').forEach(btn => {
     btn.addEventListener('click', () => {
       const act = btn.getAttribute('data-enc');
-      if (act === 'add'){
+      if (act === 'open'){
+        // v502: the list-icon button opens the full tracker.
+        openTracker().catch(() => {});
+      } else if (act === 'add'){
         addSelectedTokens();
       } else if (act === 'start'){
         // Remember the current order as the baseline; nobody acted yet.
@@ -459,7 +470,6 @@ async function openTracker(){
     showMsg('Не удалось открыть трекер: ' + (e && e.message ? e.message : e));
   }
 }
-document.getElementById('openBtn').addEventListener('click', openTracker);
 
 // The status line under the roster — hidden until there is something to
 // say (a bind result or an open error). v452: the full-screen hint is gone.
@@ -535,20 +545,19 @@ function showMsg(text){
 // v501: the height is summed from the parts, not read off the body —
 // the body is a flex column now and the roster is its own scroll
 // container, so body.scrollHeight no longer includes the roster's
-// overflow content. Header + roster content (scrollHeight) + message
-// + button, plus the margins between them (panel gap 4, button
-// top 8 / bottom 12, message bottom 12 when shown).
+// overflow content. Header + roster content (scrollHeight) + message,
+// plus the margins between them (panel gap 4, message bottom 12
+// when shown). v502: the bottom "Открыть трекер" button is gone, so
+// it no longer contributes to the height.
 let lastFitHeight = 0;
 function fitHeight(){
   try {
     const panel = document.getElementById('encPanel');
     const roster = document.getElementById('roster');
     const msg = document.getElementById('msg');
-    const btn = document.getElementById('openBtn');
     const h = (panel ? panel.offsetHeight : 0)
       + (roster ? roster.scrollHeight : 0)
       + (msg && !msg.hidden ? msg.offsetHeight + 12 : 0)
-      + (btn ? btn.offsetHeight + 20 : 0)
       + 4;
     if (!h || h === lastFitHeight) return;
     lastFitHeight = h;
