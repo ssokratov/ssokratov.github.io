@@ -550,12 +550,18 @@ function bindKeyFor(d){
 // after a scene switch, the binding re-resolves by unique token name, and
 // falls back to the placeholder when the token is not on this scene.
 let cachedItems = null; // id -> IMAGE item on the current scene
+// v488: whether the scene items loaded successfully — the token
+// pruning must only run on a good fetch, never on a failed one
+// (a failed fetch leaves cachedItems empty, which would look like
+// every token was deleted).
+let sceneItemsLoaded = false;
 async function refreshSceneItems(){
   try {
     const items = await OBR.scene.items.getItems();
     cachedItems = {};
     for (const it of items || []) if (it && it.type === 'IMAGE') cachedItems[it.id] = it;
-  } catch (e){ cachedItems = {}; }
+    sceneItemsLoaded = true;
+  } catch (e){ cachedItems = {}; sceneItemsLoaded = false; }
 }
 function tokenImageFor(binding){
   if (!binding || !cachedItems) return null;
@@ -759,8 +765,7 @@ document.addEventListener('pointercancel', finishDragPointer);
 async function renderRoster(metadata){
   if (isDragging) return; // v477: never re-render mid-drag
   // v482: the render generation — renderRoster awaits
-  // refreshSceneItems between rendering the panel and setting the
-  // roster innerHTML, so two overlapping renders could interleave:
+  // refreshSceneItems, so two overlapping renders could interleave:
   // the newer one renders the panel (ROUND N) and the roster (with
   // the divider and the token cards), then the older one resumes
   // and overwrites the roster with its stale innerHTML while the
@@ -768,6 +773,36 @@ async function renderRoster(metadata){
   // render after the await so it cannot overwrite a newer one.
   const gen = ++renderGen;
   const el = document.getElementById('roster');
+  // v488: refresh the scene items first — the token pruning below
+  // needs them, and the avatars need them too.
+  if (!cachedItems) await refreshSceneItems();
+  if (gen !== renderGen) return; // v482: a newer render started — abort, do not overwrite it
+  // v488: prune token cards whose scene token is gone (deleted from
+  // the scene, or left behind on a scene change — the new scene's
+  // items do not include them). Only when the scene items loaded
+  // successfully; a failed fetch must not wipe the tokens.
+  // Character cards are never touched — they have their own
+  // bind/unbind logic.
+  if (sceneItemsLoaded){
+    const gone = tokenEntries(metadata).filter(t => !cachedItems[t.id]);
+    if (gone.length){
+      const goneIds = new Set(gone.map(t => t.id));
+      const kept = tokenEntries(metadata).filter(t => !goneIds.has(t.id));
+      const goneKeys = new Set([...goneIds].map(id => tokenKey(id)));
+      const order = (Array.isArray(metadata[INIT_ORDER_KEY]) ? metadata[INIT_ORDER_KEY].filter(k => typeof k === 'string') : []).filter(k => !goneKeys.has(k));
+      const enc0 = encState(metadata);
+      const update = { [TOK_KEY]: kept, [INIT_ORDER_KEY]: order };
+      if (enc0.active){
+        update[ENC_KEY] = {
+          active:true, round:enc0.round,
+          baseline: enc0.baseline.filter(k => !goneKeys.has(k)),
+          finished: enc0.finished.filter(k => !goneKeys.has(k)),
+        };
+      }
+      OBR.room.setMetadata(update).catch(() => {});
+      metadata = { ...metadata, ...update };
+    }
+  }
   const enc = encState(metadata);
   curEnc = enc; // v479: the live drag/drop handlers read this
   // v477: the shared initiative order (room metadata) — entries in
@@ -798,8 +833,6 @@ async function renderRoster(metadata){
     el.innerHTML = '<div class="empty">Пока никто не открыл трекер.<br>Откройте его на телефоне — лист появится здесь.</div>';
     return;
   }
-  if (!cachedItems) await refreshSceneItems();
-  if (gen !== renderGen) return; // v482: a newer render started — abort, do not overwrite it
   const cardHtml = (entry) => {
     // v481: token cards render like character cards, but the stats
     // are hardcoded (10/12 HP, 1 Structure, 0/8 Heat, 1 Stress,
