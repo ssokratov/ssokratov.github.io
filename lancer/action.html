@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lancer Tracker — Owlbear</title>
 <style>
-  body { margin:0; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; box-sizing:border-box; }
+  /* v501: the popover is a flex column, exactly like Pretty Sordid
+     Initiative — the header sits above the roster and the roster is
+     its own scroll container, so nothing ever slides under the
+     header and it can stay transparent. The body itself never
+     scrolls (overflow:hidden); only #roster does. */
+  body { margin:0; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; box-sizing:border-box; display:flex; flex-direction:column; height:100vh; overflow:hidden; }
   /* v497: a thin rounded scrollbar, copied from Pretty Sordid
      Initiative's index.css — the browser default is a thick light
      bar that looks out of place on the dark popover. PSI excludes
@@ -16,12 +21,15 @@
   ::-webkit-scrollbar:vertical { width:10px; }
   ::-webkit-scrollbar:horizontal { height:10px; }
   ::-webkit-scrollbar:hover { background-color:rgba(255,255,255,0.09); }
+  /* v501: no arrow buttons at the ends of the scrollbar — the
+     default up/down arrows look out of place on the thin bar. */
+  ::-webkit-scrollbar-button { display:none; }
   ::-webkit-scrollbar-thumb { background-color:rgba(255,255,255,0.5); border-radius:16px; background-clip:padding-box; border:2px solid transparent; }
   ::-webkit-scrollbar-thumb:vertical { min-height:10px; }
   ::-webkit-scrollbar-thumb:horizontal { min-width:10px; }
   ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
   * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
-  #openBtn { display:block; width:100%; box-sizing:border-box; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 0 12px; }
+  #openBtn { display:block; width:100%; box-sizing:border-box; flex:0 0 auto; background:none; color:#ffb000; border:1px solid #ffb000; border-radius:8px; padding:12px 20px; font:700 16px Roboto, sans-serif; cursor:pointer; margin:8px 0 12px; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border-radius:0; padding:5px 10px; margin-bottom:5px; }
   /* v479: FLIP transition for the live-reorder drag. */
@@ -61,20 +69,27 @@
   .card-right { flex:0 0 auto; align-self:stretch; display:flex; gap:8px; }
   /* v491: the ACTIVATE button is bigger (28px wide, 18px icon) so it
      is easy to tap and unmistakable. */
-  .activate-btn { flex:0 0 28px; align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
+  /* v500: the button is rendered on every pending card in an active
+     encounter but hidden unless the card is selected — so the instant
+     highlight (v496) shows the button at once too, instead of
+     waiting for the debounced re-render. */
+  .activate-btn { flex:0 0 28px; align-self:stretch; display:none; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
+  .player.selected .activate-btn { display:flex; }
   .activate-btn:hover { color:#ffb000; }
-  /* v499: the encounter panel is sticky — it stays on screen while
-     the roster scrolls. It needs a solid background and a bottom
-     border, or the cards would show through it as they slide under.
-     (v480 made it flat on purpose, but a sticky header cannot be
-     transparent.) The border also stops the inner panel's bottom
-     margin from collapsing out, so the background covers the gap. */
-  #encPanel { position:sticky; top:0; z-index:10; background:#171c24; border-bottom:1px solid #2c3542; }
+  /* v501: the encounter panel is a plain static header again — no
+     sticky, no background, no border (the v499 solid bar is gone).
+     It sits ABOVE the roster's scroll container, so nothing slides
+     under it and it can stay transparent like Pretty Sordid's. */
+  #encPanel { flex:0 0 auto; margin-bottom:4px; }
+  #roster { flex:1 1 auto; overflow-y:auto; min-height:0; }
   /* v479: the encounter panel — one short row at the top of the
   roster: the state text (caps, English) on the left, the buttons on
   the right. v480: flat — no background, no border, like the roster
-  cards (the dark box was ugly). */
-  .enc-panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 10px; margin-bottom:8px; }
+  cards (the dark box was ugly). v501: the row keeps symmetric
+  padding and no bottom margin — the gap to the roster lives on
+  #encPanel instead, so the content sits centred in the row instead
+  of pushed up by a big bottom gap. */
+  .enc-panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 10px; margin-bottom:0; }
   .enc-text { font:700 13px Roboto, sans-serif; letter-spacing:.5px; color:#e8ecf1; text-transform:uppercase; white-space:nowrap; }
   .enc-btns { display:flex; gap:6px; align-items:center; }
   .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; border:0; color:#e8ecf1; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
@@ -517,14 +532,24 @@ function showMsg(text){
 // so the roster tab stays small and can stay open on the scene. Runs
 // after every render (and on resize / font load, which can shift the
 // layout). The manifest height (720) is only the pre-JS fallback.
-// The height is measured on the BODY, not the document element: the
-// root's scrollHeight is the viewport height when the content is
-// shorter, so it always reported the tall manifest height (720) and
-// the popover never shrank — that is why it stayed so tall.
+// v501: the height is summed from the parts, not read off the body —
+// the body is a flex column now and the roster is its own scroll
+// container, so body.scrollHeight no longer includes the roster's
+// overflow content. Header + roster content (scrollHeight) + message
+// + button, plus the margins between them (panel gap 4, button
+// top 8 / bottom 12, message bottom 12 when shown).
 let lastFitHeight = 0;
 function fitHeight(){
   try {
-    const h = document.body ? document.body.scrollHeight : 0;
+    const panel = document.getElementById('encPanel');
+    const roster = document.getElementById('roster');
+    const msg = document.getElementById('msg');
+    const btn = document.getElementById('openBtn');
+    const h = (panel ? panel.offsetHeight : 0)
+      + (roster ? roster.scrollHeight : 0)
+      + (msg && !msg.hidden ? msg.offsetHeight + 12 : 0)
+      + (btn ? btn.offsetHeight + 20 : 0)
+      + 4;
     if (!h || h === lastFitHeight) return;
     lastFitHeight = h;
     OBR.action.setHeight(h).catch(() => {});
@@ -1056,11 +1081,14 @@ async function renderRoster(metadata){
     return;
   }
   const cardHtml = (entry) => {
-    // v489: the ACTIVATE button shows on a selected pending card in
-    // an active encounter — to the right of the drag handle. It marks
-    // the card as finished, at the top of the finished section.
+    // v489: the ACTIVATE button marks a pending card as finished, at
+    // the top of the finished section. v500: it is rendered on every
+    // pending card in an active encounter (not just the selected one)
+    // and hidden by CSS unless the card is selected — so the button
+    // appears the instant the card is clicked, together with the
+    // highlight, instead of waiting for the debounced re-render.
     const finSet = enc.active ? new Set(enc.finished) : new Set();
-    const activateBtn = (key, isSel) => (enc.active && isSel && !finSet.has(key))
+    const activateBtn = (key) => (enc.active && !finSet.has(key))
       ? '<button type="button" class="activate-btn" data-activate="' + esc(key) + '" title="ACTIVATE"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>'
       : '';
     // v481: token cards render like character cards, but the stats
@@ -1087,7 +1115,7 @@ async function renderRoster(metadata){
         + grid
         + '</div>'
         + '<div class="card-right">'
-        + activateBtn(entry.key, isSel)
+        + activateBtn(entry.key)
         + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
         + '</div>'
         + '</div>'
@@ -1162,7 +1190,7 @@ async function renderRoster(metadata){
       + ((typeof d.overshield === 'number' && d.overshield > 0) ? row([numStat('Overshield', d.overshield)]) : '')
       + '</div>'
       + '<div class="card-right">'
-      + activateBtn(key, isSel)
+      + activateBtn(key)
       + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
       + '</div>'
       + '</div>'
