@@ -82,8 +82,8 @@
      encounter but hidden unless the card is selected — so the instant
      highlight (v496) shows the button at once too, instead of
      waiting for the debounced re-render. */
-  .activate-btn { flex:0 0 28px; align-self:stretch; display:none; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; }
-  .player.selected .activate-btn { display:flex; }
+  .activate-btn { flex:0 0 28px; align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0; border:0; background:none; color:#9aa7b5; cursor:pointer; visibility:hidden; }
+  .player.selected .activate-btn, .player:hover .activate-btn { visibility:visible; }
   .activate-btn:hover { color:#ffb000; }
   /* v501: the encounter panel is a plain static header again — no
      sticky, no background, no border (the v499 solid bar is gone).
@@ -126,7 +126,6 @@
   .divider::before, .divider::after { content:''; flex:1; height:2px; background:#6b7a8d; }
   .divider-label { font:700 11px Roboto, sans-serif; letter-spacing:.5px; color:#9aa7b5; text-transform:uppercase; white-space:nowrap; }
   .player-info { flex:1; min-width:0; }
-  .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
   /* v505: the name line — the name and the status tags share a row
   (they wrap only if there are very many statuses). Tokens are one
@@ -153,7 +152,7 @@
   .st-sep { color:#6b7a8d; font-size:13px; font-weight:700; }
   .dz { font-weight:700; animation:dzGlow 1.2s ease-in-out infinite; }
   @keyframes dzGlow { 0%,100% { color:#ffd43b; text-shadow:0 0 6px rgba(255,212,59,.55); } 50% { color:#ff9500; text-shadow:0 0 6px rgba(255,149,0,.55); } }
-  .badge { background:#171c24; border:1px solid; border-radius:50%; width:24px; height:24px; box-sizing:border-box; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; white-space:nowrap; cursor:help; }
+  .badge { background:#171c24; border:1px solid; border-radius:50%; width:24px; height:24px; box-sizing:border-box; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; white-space:nowrap; }
   /* v503: shortened tags — icon only, or the first letter when the
   status has no icon. v510: the tag is a circle (24px) — with the
   icon it used to stretch into an oval. v514: the badges NEVER
@@ -1182,6 +1181,12 @@ document.addEventListener('pointerup', finishDragPointer);
 document.addEventListener('pointercancel', finishDragPointer);
 async function renderRoster(metadata){
   if (isDragging) return; // v477: never re-render mid-drag
+  // v516: a badge tap now also selects the card, and the select
+  // triggers a debounced re-render — so remember the tooltip's
+  // anchor (card key + status) before hiding it, and re-anchor it
+  // to the rebuilt badge after the render instead of letting it die.
+  const tipKey = badgeTipFor ? (badgeTipFor.closest('.player') || {}).getAttribute && badgeTipFor.closest('.player').getAttribute('data-key') : null;
+  const tipStatus = badgeTipFor ? badgeTipFor.getAttribute('data-status') : null;
   hideBadgeTip(); // v514: the badges are rebuilt — a shown tooltip's anchor is gone and its position stale
   // v482: the render generation — renderRoster awaits
   // refreshSceneItems, so two overlapping renders could interleave:
@@ -1416,6 +1421,21 @@ async function renderRoster(metadata){
   } else {
     el.innerHTML = visibleEntries.map(cardHtml).join('');
   }
+  // v516: re-anchor a tooltip that was open before the rebuild to
+  // the new badge (same card key + status) — the hide above would
+  // otherwise kill a tap-opened tooltip on the re-render that the
+  // tap's card select triggers. No paint happens between the hide
+  // and this re-show, so there is no flicker.
+  if (tipKey && tipStatus){
+    let tipBadge = null;
+    el.querySelectorAll('.badge').forEach(b => {
+      if (!tipBadge && b.getAttribute('data-status') === tipStatus){
+        const c = b.closest('.player');
+        if (c && c.getAttribute('data-key') === tipKey) tipBadge = b;
+      }
+    });
+    if (tipBadge) showBadgeTip(tipBadge);
+  }
   // v491: animate the cards that moved (ACTIVATE, a remote drag by
   // the DM) — like the live-reorder drag, not a jump.
   flipKeyed(el, oldRects);
@@ -1456,7 +1476,7 @@ async function renderRoster(metadata){
   // the dblclick event is unreliable.
   el.querySelectorAll('.player[data-select-token]').forEach(card => {
     card.addEventListener('click', (ev) => {
-      if (ev.target.closest('[data-activate], .drag-handle, [data-unbind], [data-untoken], [data-del], [data-bind], .badge')) return;
+      if (ev.target.closest('[data-activate], .drag-handle, [data-unbind], [data-untoken], [data-del], [data-bind]')) return;
       const tid = card.getAttribute('data-select-token');
       if (!tid) return;
       try { OBR.player.select([tid], true).catch(() => {}); } catch (e){}
