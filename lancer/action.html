@@ -421,15 +421,15 @@ function renderEncPanel(enc, entries){
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text"></span><span class="enc-btns">'
       + openBtn
       + addBtn
-      + '<button type="button" class="enc-btn" data-enc="start" title="start encounter">' + ENC_ICON_PLAY + '</button>'
+      + '<button type="button" class="enc-btn" data-enc="start" title="Start encounter">' + ENC_ICON_PLAY + '</button>'
       + '</span></div>';
   } else if (endArmed){
     // v483: the End confirm replaces the whole panel — the question
     // in red on the left, YES and NO pushed to the right edge.
     // No timer: it stays until YES or NO is pressed.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text enc-confirm">END ENCOUNTER?</span><span class="enc-btns">'
-      + '<button type="button" class="enc-btn enc-confirm-btn enc-yes" data-enc="end-yes" title="end encounter">YES</button>'
-      + '<button type="button" class="enc-btn enc-confirm-btn" data-enc="end-no" title="keep the encounter">NO</button>'
+      + '<button type="button" class="enc-btn enc-confirm-btn enc-yes" data-enc="end-yes" title="End encounter">YES</button>'
+      + '<button type="button" class="enc-btn enc-confirm-btn" data-enc="end-no" title="Keep the encounter">NO</button>'
       + '</span></div>';
   } else {
     // v481: End Encounter and Next Round are swapped — End sits
@@ -437,10 +437,10 @@ function renderEncPanel(enc, entries){
     // — save sits before "+" now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
       + openBtn
-      + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
+      + '<button type="button" class="enc-btn" data-enc="save" title="Save order">' + ENC_ICON_SAVE + '</button>'
       + addBtn
-      + '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>'
-      + '<button type="button" class="enc-btn" data-enc="next" title="next round">' + ENC_ICON_NEXT + '</button>'
+      + '<button type="button" class="enc-btn enc-end" data-enc="end" title="End encounter">' + ENC_ICON_STOP + '</button>'
+      + '<button type="button" class="enc-btn" data-enc="next" title="End round">' + ENC_ICON_NEXT + '</button>'
       + '</span></div>';
   }
   panel.querySelectorAll('[data-enc]').forEach(btn => {
