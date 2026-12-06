@@ -28,21 +28,22 @@
   .player.dragging { opacity:.45; }
   /* v479: the encounter panel — one short row at the top of the
   roster: the state text (caps, English) on the left, the buttons on
-  the right. */
-  .enc-panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; margin-bottom:8px; border:1px solid #2c3542; border-radius:8px; background:#171c24; }
+  the right. v480: flat — no background, no border, like the roster
+  cards (the dark box was ugly). */
+  .enc-panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 10px; margin-bottom:8px; }
   .enc-text { font:700 13px Roboto, sans-serif; letter-spacing:.5px; color:#e8ecf1; text-transform:uppercase; white-space:nowrap; }
   .enc-btns { display:flex; gap:6px; align-items:center; }
-  .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; color:#e8ecf1; border:1px solid #2c3542; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
-  .enc-btn:hover { border-color:#ffb000; color:#ffb000; }
-  .enc-btn.enc-end.armed { width:auto; padding:0 10px; color:#ff6b6b; border-color:#ff6b6b; font-size:11px; white-space:nowrap; }
+  .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; border:0; color:#e8ecf1; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
+  .enc-btn:hover { color:#ffb000; }
+  .enc-btn.enc-end.armed { width:auto; padding:0 10px; color:#ff6b6b; font-size:11px; white-space:nowrap; }
   /* v479: the finished-turn divider — a horizontal line with the
-  label in it. It is a drop target (cards dropped on it go just below
-  the line); it is never draggable itself. */
-  .divider { display:flex; align-items:center; gap:8px; margin:8px 0; padding:6px 0; }
+  label in it. v480: it is NOT a drop target anymore (no special
+  drop logic) — it slides up and down with the cards (FLIP) as they are
+  dragged over/under it, and it has more room above/below so a card
+  is easy to drop into an empty side. */
+  .divider { display:flex; align-items:center; gap:8px; margin:12px 0; padding:10px 0; transition:transform 180ms ease; }
   .divider::before, .divider::after { content:''; flex:1; height:1px; background:#2c3542; }
   .divider-label { font:700 11px Roboto, sans-serif; letter-spacing:.5px; color:#9aa7b5; text-transform:uppercase; white-space:nowrap; }
-  .divider.drop-on::before, .divider.drop-on::after { background:#ffb000; }
-  .divider.drop-on .divider-label { color:#ffb000; }
   .player-info { flex:1; min-width:0; }
   .player-name { font-weight:700; }
   .player-name span { color:#9aa7b5; font-weight:400; }
@@ -176,6 +177,9 @@ function disarmEnd(){
 // instead of Next Round.
 const ENC_ICON_PLAY = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
 const ENC_ICON_SAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>';
+// v480: Next Round is the proper "next track" icon (triangle + bar),
+// not the ">>" text.
+const ENC_ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>';
 const ENC_ICON_STOP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';
 function renderEncPanel(enc, players){
   const panel = document.getElementById('encPanel');
@@ -191,7 +195,7 @@ function renderEncPanel(enc, players){
       : '<button type="button" class="enc-btn enc-end" data-enc="end" title="end encounter">' + ENC_ICON_STOP + '</button>';
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
       + '<button type="button" class="enc-btn" data-enc="save" title="save order">' + ENC_ICON_SAVE + '</button>'
-      + '<button type="button" class="enc-btn" data-enc="next" title="next round">&gt;&gt;</button>'
+      + '<button type="button" class="enc-btn" data-enc="next" title="next round">' + ENC_ICON_NEXT + '</button>'
       + endBtn
       + '</span></div>';
   }
@@ -278,6 +282,12 @@ function showMsg(text){
   m.hidden = false;
 }
 
+// v480: the divider slides with the cards (FLIP) and is no longer
+// a drop target; the panel and buttons are flat (no background, no
+// border); the drop works anywhere in the popover (document-level
+// dragover/drop) and dragend commits as a fallback, so the card
+// stays where it is on release; Next Round is the proper skip-next
+// icon, not ">>" text.
 // v479: the encounter panel on top of the roster (NOT IN INITIATIVE
 // / ROUND N, everyone can run it), the FINISHED THEIR TURN divider,
 // and live-reorder drag-and-drop with a FLIP transition (the amber
@@ -506,6 +516,13 @@ let dragKey = null;
 let dragCard = null;
 let lastTo = -1;
 let curEnc = { active:false, round:0, baseline:[], finished:[] };
+// v480: dropCommitted — the drop handler sets it when it writes the
+// order; dragend commits as a fallback when the drop never fired
+// (released where the drop was not allowed), so the card stays where
+// the live reorder put it instead of snapping back. dragOrigKeys is
+// the DOM order at dragstart, to tell whether anything moved.
+let dropCommitted = false;
+let dragOrigKeys = null;
 const rosterNodes = (el) => [...el.querySelectorAll('.player, .divider')];
 const domKeys = (el) => [...el.querySelectorAll('.player')].map(c => c.getAttribute('data-key')).filter(Boolean);
 const domFinished = (el) => {
@@ -514,15 +531,17 @@ const domFinished = (el) => {
   if (di === -1) return [];
   return nodes.slice(di + 1).filter(n => n.classList.contains('player')).map(c => c.getAttribute('data-key')).filter(Boolean);
 };
-// FLIP: record every card's rect, move the nodes, then animate each
-// card from its old spot to its new one (transform 180ms in CSS).
+// FLIP: record every card's (and the divider's) rect, move the
+// nodes, then animate each from its old spot to its new one
+// (transform 180ms in CSS). v480: the divider animates too, so it
+// slides up/down with the cards instead of jumping.
 const snapshotRects = (el) => {
   const m = new Map();
-  el.querySelectorAll('.player').forEach(c => m.set(c, c.getBoundingClientRect()));
+  el.querySelectorAll('.player, .divider').forEach(c => m.set(c, c.getBoundingClientRect()));
   return m;
 };
 const flipFrom = (el, oldRects) => {
-  el.querySelectorAll('.player').forEach(card => {
+  el.querySelectorAll('.player, .divider').forEach(card => {
     const old = oldRects.get(card);
     if (!old) return;
     const now = card.getBoundingClientRect();
@@ -536,57 +555,48 @@ const flipFrom = (el, oldRects) => {
   });
 };
 // The insertion index (into the nodes without the dragged card) for
-// the pointer Y. Dropping on the divider puts the card just below
-// the line (the index right after the divider).
+// the pointer Y. v480: the divider is just another node — its
+// midpoint is the boundary between above and below the line, so
+// there is no special "drop on the divider" logic anymore.
 const insertionIndex = (el, clientY) => {
   const nodes = rosterNodes(el).filter(n => n !== dragCard);
   for (let i = 0; i < nodes.length; i++){
-    const n = nodes[i];
-    const r = n.getBoundingClientRect();
-    if (n.classList.contains('divider')){
-      if (clientY >= r.top - 6 && clientY <= r.bottom + 6) return i + 1;
-      if (clientY < r.top + r.height / 2) return i;
-    } else if (clientY < r.top + r.height / 2){
-      return i;
-    }
+    const r = nodes[i].getBoundingClientRect();
+    if (clientY < r.top + r.height / 2) return i;
   }
   return nodes.length;
 };
-const isOverDivider = (el, clientY) => {
-  const divEl = el.querySelector('.divider');
-  if (!divEl) return false;
-  const r = divEl.getBoundingClientRect();
-  return clientY >= r.top - 6 && clientY <= r.bottom + 6;
-};
-// One dragover/drop pair on the roster container (covers cards, the
-// divider and the gaps between them) — the dragged card is moved
+// v480: the dragover/drop pair lives on the whole document, not just
+// #roster — so the drop is allowed (and the card stays put) wherever
+// the pointer is on release, and the cursor never shows the red
+// "no drop" circle inside the popover. The dragged card is moved
 // live in the DOM as the pointer moves.
-const rosterEl = document.getElementById('roster');
-if (rosterEl){
-  rosterEl.addEventListener('dragover', (e) => {
-    if (!dragKey || !dragCard) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const to = insertionIndex(rosterEl, e.clientY);
-    const divEl = rosterEl.querySelector('.divider');
-    if (divEl) divEl.classList.toggle('drop-on', isOverDivider(rosterEl, e.clientY));
-    if (to === lastTo) return;
-    lastTo = to;
-    const oldRects = snapshotRects(rosterEl);
-    const nodes = rosterNodes(rosterEl).filter(n => n !== dragCard);
-    if (to >= nodes.length) rosterEl.appendChild(dragCard);
-    else rosterEl.insertBefore(dragCard, nodes[to]);
-    flipFrom(rosterEl, oldRects);
-  });
-  rosterEl.addEventListener('drop', (e) => {
-    if (!dragKey || !dragCard) return;
-    e.preventDefault();
-    const keys = domKeys(rosterEl);
-    const update = { [INIT_ORDER_KEY]: keys };
-    if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(rosterEl) };
-    OBR.room.setMetadata(update).catch(() => {});
-  });
-}
+document.addEventListener('dragover', (e) => {
+  if (!dragKey || !dragCard) return;
+  const el = document.getElementById('roster');
+  if (!el) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const to = insertionIndex(el, e.clientY);
+  if (to === lastTo) return;
+  lastTo = to;
+  const oldRects = snapshotRects(el);
+  const nodes = rosterNodes(el).filter(n => n !== dragCard);
+  if (to >= nodes.length) el.appendChild(dragCard);
+  else el.insertBefore(dragCard, nodes[to]);
+  flipFrom(el, oldRects);
+});
+document.addEventListener('drop', (e) => {
+  if (!dragKey || !dragCard) return;
+  const el = document.getElementById('roster');
+  if (!el) return;
+  e.preventDefault();
+  const keys = domKeys(el);
+  const update = { [INIT_ORDER_KEY]: keys };
+  if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(el) };
+  OBR.room.setMetadata(update).catch(() => {});
+  dropCommitted = true;
+});
 async function renderRoster(metadata){
   if (isDragging) return; // v477: never re-render mid-drag
   const el = document.getElementById('roster');
@@ -737,6 +747,8 @@ async function renderRoster(metadata){
       dragCard = card;
       isDragging = true;
       lastTo = -1;
+      dropCommitted = false;
+      dragOrigKeys = domKeys(el);
       e.dataTransfer.effectAllowed = 'move';
       try { e.dataTransfer.setData('text/plain', dragKey); } catch (err){}
       try {
@@ -747,16 +759,28 @@ async function renderRoster(metadata){
       card.classList.add('dragging');
     });
     h.addEventListener('dragend', () => {
+      // v480: if the drop never fired (released where the drop was
+      // not allowed), commit the live order here so the card stays
+      // where it is instead of snapping back.
+      if (!dropCommitted && dragOrigKeys){
+        const keys = domKeys(el);
+        if (keys.join(',') !== dragOrigKeys.join(',')){
+          const update = { [INIT_ORDER_KEY]: keys };
+          if (curEnc.active) update[ENC_KEY] = { active:true, round:curEnc.round, baseline:curEnc.baseline, finished:domFinished(el) };
+          OBR.room.setMetadata(update).catch(() => {});
+        }
+      }
       dragKey = null;
       dragCard = null;
+      dragOrigKeys = null;
+      dropCommitted = false;
       isDragging = false;
       lastTo = -1;
-      el.querySelectorAll('.player').forEach(c => {
+      el.querySelectorAll('.player, .divider').forEach(c => {
         c.classList.remove('dragging');
         c.style.transform = '';
         c.style.transition = '';
       });
-      el.querySelectorAll('.divider').forEach(d => d.classList.remove('drop-on'));
       // Catch up on any update that arrived mid-drag.
       OBR.room.getMetadata().then(m => renderRoster(m)).catch(() => {});
     });
