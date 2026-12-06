@@ -134,7 +134,14 @@
   .name-line { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
   .player.is-token .avatar-col { flex-basis:28px; }
   .player.is-token .avatar, .player.is-token .avatar-btn, .player.is-token .avatar-wrap, .player.is-token .avatar-ph { width:28px; height:28px; }
-  .player.is-token .avatar-unbind { width:12px; height:12px; font:700 8px/12px Roboto, sans-serif; }
+  /* v521: a hidden token's avatar is 60% opaque, so the GM can tell
+  at a glance which tokens are hidden (players never see these
+  cards — v515 filters them). The token's Unbind × is normal size
+  now (the 12px override is gone) and shows on card hover or
+  selection, like the ACTIVATE button. */
+  .player.is-token.is-hidden .avatar, .player.is-token.is-hidden .avatar-ph { opacity:60%; }
+  .player.is-token .avatar-unbind { visibility:hidden; }
+  .player.is-token.selected .avatar-unbind, .player.is-token:hover .avatar-unbind { visibility:visible; }
   /* v505: the stats line (characters only) — "8 ❤️ 4 🛡️ • 0 🌡️
   4 ☢️": HP, Structure, a dot separator, Heat, Stress. HP and Heat
   live in Owl Trackers too; Evasion and E-Def stay there only
@@ -1302,6 +1309,9 @@ async function renderRoster(metadata){
       const t = entry.t;
       const isGM = myRole === 'GM';
       const isSel = selectedIds.has(t.id);
+      // v521: a hidden token (its scene item has visible === false)
+      // gets the is-hidden class — its avatar draws at 60%.
+      const isHidden = !!(sceneItemsLoaded && cachedItems && cachedItems[t.id] && cachedItems[t.id].visible === false);
       const avatar = t.imageUrl
         ? (isGM
           ? '<div class="avatar-wrap"><button type="button" class="avatar-btn" data-select-token="' + esc(t.id) + '" title="Выбрать токен на карте"><img class="avatar" src="' + esc(t.imageUrl) + '" alt=""></button><button type="button" class="avatar-unbind" data-untoken="' + esc(t.id) + '" title="Убрать токен из инициативы">✕</button></div>'
@@ -1310,7 +1320,7 @@ async function renderRoster(metadata){
       const badges = statusBadgesFor(tokenStatusesFor(t.id));
       // v504: token cards are one line — the name and the status tags
       // share a row, and the avatar is 28px. No stats at all.
-      return '<div class="player is-token' + (isSel ? ' selected' : '') + '" data-key="' + esc(entry.key) + '" data-select-token="' + esc(t.id) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
+      return '<div class="player is-token' + (isSel ? ' selected' : '') + (isHidden ? ' is-hidden' : '') + '" data-key="' + esc(entry.key) + '" data-select-token="' + esc(t.id) + '"><div class="player-main"><div class="avatar-col">' + avatar + '</div>'
         + '<div class="player-info"><div class="name-line"><span class="player-name">' + esc(tokenDisplayName(t)) + '</span>'
         + badges
         + '</div></div>'
