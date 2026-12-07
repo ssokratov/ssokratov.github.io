@@ -30,10 +30,10 @@
   ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
   * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
-  .player { border-radius:0; padding:5px 10px; margin-bottom:5px; }
+  .player { border-radius:0; padding:5px 10px; padding-right:0; padding-left:6px; margin-bottom:5px; }
   /* v479: FLIP transition for the live-reorder drag. */
   .player { transition:transform 360ms ease; }
-  .player-main { display:flex; gap:10px; align-items:flex-start; }
+  .player-main { display:flex; gap:6px; align-items:flex-start; }
   /* v511: token cards are one line (24px) next to a 28px avatar —
   with flex-start the name sat at the top, not centered with the
   avatar. Tokens center the row; character cards stay flex-start
@@ -59,7 +59,12 @@
   .player.selected .avatar-del, .player:hover .avatar-del { visibility:visible; }
   /* v479: the drag handle stretches the full card height (the grip
   is centred vertically) so there is a tall grab target. */
-  .drag-handle { flex:0 0 12px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; touch-action:none; }
+  /* v534: the handle is wider now so it is easy to find by touch —
+  24px wide plus 8px padding on each side (40px hit area, was
+  12px). The width comes out of the card: the row gap is 6px
+  (was 10px) and the card padding is 6px left / 0 right, so the
+  card stays the same width. The grip dots are bigger too. */
+  .drag-handle { flex:0 0 24px; align-self:stretch; display:flex; align-items:center; justify-content:center; cursor:grab; color:#9aa7b5; touch-action:none; padding:0 8px; }
   /* v487: the handle highlights amber on hover, like the panel buttons. */
   .drag-handle:hover { color:#ffb000; }
   /* v482: during a pointer-events drag the cursor is a steady
@@ -79,7 +84,7 @@
   /* v491: the right-side controls (drag handle + ACTIVATE) are one
      explicit group. v492: the ACTIVATE button is to the LEFT of the
      drag handle (the button comes first in the group). */
-  .card-right { flex:0 0 auto; align-self:stretch; display:flex; gap:8px; }
+  .card-right { flex:0 0 auto; align-self:stretch; display:flex; gap:2px; }
   /* v491: the ACTIVATE button is bigger (28px wide, 18px icon) so it
      is easy to tap and unmistakable. */
   /* v500: the button is rendered on every pending card in an active
@@ -1390,7 +1395,7 @@ async function renderRoster(metadata){
         + '</div></div>'
         + '<div class="card-right">'
         + activateBtn(entry.key)
-        + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+        + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.8"/><circle cx="9" cy="4" r="1.8"/><circle cx="3" cy="10" r="1.8"/><circle cx="9" cy="10" r="1.8"/><circle cx="3" cy="16" r="1.8"/><circle cx="9" cy="16" r="1.8"/></svg></div>'
         + '</div>'
         + '</div>'
         + '</div>';
@@ -1473,7 +1478,7 @@ async function renderRoster(metadata){
       + '</div>'
       + '<div class="card-right">'
       + activateBtn(key)
-      + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="10" height="18" viewBox="0 0 10 18" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="9" r="1.5"/><circle cx="7.5" cy="9" r="1.5"/><circle cx="2.5" cy="15" r="1.5"/><circle cx="7.5" cy="15" r="1.5"/></svg></div>'
+      + '<div class="drag-handle" title="Перетащить — порядок инициативы"><svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.8"/><circle cx="9" cy="4" r="1.8"/><circle cx="3" cy="10" r="1.8"/><circle cx="9" cy="10" r="1.8"/><circle cx="3" cy="16" r="1.8"/><circle cx="9" cy="16" r="1.8"/></svg></div>'
       + '</div>'
       + '</div>'
       + '</div>';
