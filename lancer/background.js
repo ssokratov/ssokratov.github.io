@@ -14,15 +14,16 @@
 // One-way only: token -> room. The tracker still owns the other
 // direction (sheet -> token) and the room -> sheet pull. This page never
 // writes the token and never creates or revives a payload: a binding
-// without a visible payload is skipped, and only the three combat
-// numbers (HP, Heat, Overshield) and the 13 shared statuses are
-// merged, clamped to the payload's own maxima. Every client in the room
+// without a visible payload is skipped, and only the five combat
+// numbers (HP, Heat, Overshield, Structure, Stress — v531, so the
+// token repairs the payload for Structure/Stress too) and the 13
+// shared statuses are merged, clamped to the payload's own maxima. Every client in the room
 // runs its own copy; each pass compares before writing, so the first
 // write makes the others no-ops.
 import OBR from 'https://esm.sh/@owlbear-rodeo/sdk';
 
 const OT_KEY = 'com.owl-trackers/trackers';
-const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield' };
+const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield', 'structure': 'structure', 'stress': 'stress' };
 const PAYLOAD_PREFIX = 'lancer-tracker/p/';
 const BIND_PREFIX = 'lancer-tracker/bind/';
 // v449: Lancer statuses — the same marker read as obr-sync.js. A status
@@ -127,6 +128,17 @@ async function bridgeOnce(){
       next.overshield = Math.max(0, vals.overshield);
       any = true;
     }
+    // v531: Structure and Stress bridge like HP/Heat — the token is
+    // now their second source of truth, so a stale payload re-stamp
+    // cannot keep the roster showing old numbers.
+    if (typeof vals.structure === 'number' && vals.structure !== data.structure){
+      next.structure = typeof data.maxStructure === 'number' ? Math.max(0, Math.min(vals.structure, data.maxStructure)) : Math.max(0, vals.structure);
+      any = true;
+    }
+    if (typeof vals.stress === 'number' && vals.stress !== data.stress){
+      next.stress = typeof data.maxStress === 'number' ? Math.max(0, Math.min(vals.stress, data.maxStress)) : Math.max(0, vals.stress);
+      any = true;
+    }
     // v449/v450: statuses — the token's marker statuses (shared only)
     // into the payload's statuses array; the payload's extras (Danger
     // Zone, Down and Out, Burn) are kept, the token's customs are
@@ -168,7 +180,7 @@ async function bridgeOnce(){
     await OBR.room.setMetadata(updates);
     log('bridged ' + keys.map(k => {
       const u = updates[k];
-      return (u.pilot || u.callsign || '?') + ' HP ' + u.hp + ' / Heat ' + u.heat + ' / Overshield ' + u.overshield + (statusLogs[k] ? ' / статусы: ' + statusLogs[k] : '');
+      return (u.pilot || u.callsign || '?') + ' HP ' + u.hp + ' / Heat ' + u.heat + ' / Overshield ' + u.overshield + ' / Structure ' + u.structure + ' / Stress ' + u.stress + (statusLogs[k] ? ' / статусы: ' + statusLogs[k] : '');
     }).join('; '));
   } catch (e){}
 }

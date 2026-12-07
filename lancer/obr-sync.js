@@ -296,14 +296,15 @@ async function initObrSync(){
   }
 
   // v442/v451: Owl Trackers — sync the bound token's HP / Heat /
-  // Overshield trackers with this sheet, both ways, while the token is
-  // bound. v451: the tracker OWNS the format for character tokens
-  // (the DM agreed) — on bind it creates the three trackers in our
-  // format (HP and Heat as value-max bars, Overshield as a counter)
-  // with the sheet's values, and deletes every other tracker on the
-  // token (Armor, Evasion, Pilot HP, ...). No passive "only update
-  // what exists" logic: a new-scene token has no trackers, and Insert
-  // Default fills them with zeros that would clobber the real HP.
+  // Overshield / Structure / Stress trackers with this sheet, both
+  // ways, while the token is bound. v451: the tracker OWNS the format
+  // for character tokens (the DM agreed) — on bind it creates the
+  // trackers in our format (HP, Heat, Structure and Stress as
+  // value-max bars, Overshield as a counter) with the sheet's values,
+  // and deletes every other tracker on the token (Armor, Evasion,
+  // Pilot HP, ...). No passive "only update what exists" logic: a
+  // new-scene token has no trackers, and Insert Default fills them
+  // with zeros that would clobber the real HP.
   // The tracker is the source of truth on bind (live) and while it is
   // open; on open it was asleep, so it adopts from the room/token
   // instead of pushing its stale sheet over them (v447 — see
@@ -322,7 +323,12 @@ async function initObrSync(){
   // but the numbers still need to live somewhere). The names are the
   // roster labels — "Evasion" and "E-Def" (plus "E-Defense" as an
   // alias, in case one was created by hand under the long name).
-  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield', 'evasion': 'evasion', 'e-def': 'edefense', 'e-defense': 'edefense' };
+  // v531: Structure and Stress join the format as value-max bars
+  // (like HP and Heat) — they had only the room-payload channel,
+  // and a stale payload re-stamp (bridge, second tab) could clobber
+  // a fresh edit with no token to repair it from; HP never had that
+  // problem because the token holds it too.
+  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield', 'structure': 'structure', 'stress': 'stress', 'evasion': 'evasion', 'e-def': 'edefense', 'e-defense': 'edefense' };
   let currentBinding = null; // {tokenId, tokenName} of my character's token
   let lastTokenValues = null; // the values as last written/read on the token
   let applyingToken = false; // applying token values — suppress the token echo push
@@ -608,13 +614,17 @@ async function initObrSync(){
       hp: Math.max(0, Math.floor(get('mech.hp') || 0)),
       heat: Math.max(0, Math.floor(get('mech.heat') || 0)),
       overshield: Math.max(0, Math.floor(get('mech.overshield') || 0)),
+      // v531: Structure and Stress are combat trackers like HP/Heat —
+      // they sync both ways (unlike Evasion/E-Def below).
+      structure: Math.max(0, Math.floor(get('mech.structure') || 0)),
+      stress: Math.max(0, Math.floor(get('mech.stress') || 0)),
       // v503: Evasion and E-Def are derived stats (frame + systems),
       // pushed one way only — the token never writes them back.
       evasion: Math.max(0, Math.floor(get('mech.evasion') || 0)),
       edefense: Math.max(0, Math.floor(get('mech.edef') || 0))
     };
   }
-  // Read the three named trackers off a token item (only the ones that
+  // Read the named trackers off a token item (only the ones that
   // exist). The variant is FLAT on the tracker object (v445 — the v442
   // code read a nested variant object that does not exist, so no tracker
   // ever matched): variant is a string, value/max are top-level fields.
@@ -664,18 +674,18 @@ async function initObrSync(){
     tokenTimer = setTimeout(pushTokenNow, 300);
   }
   // v451: the tracker OWNS the Owl Trackers format on the bound token.
-  // Push the sheet's HP / Heat / Overshield / Evasion / E-Def,
-  // creating any missing tracker in our format (HP and Heat as
+  // Push the sheet's HP / Heat / Overshield / Structure / Stress /
+  // Evasion / E-Def, creating any missing tracker in our format (HP and Heat as
   // value-max bars, Overshield as a counter, Evasion and E-Def as
   // plain values — the extension's own createBar/createCounter
   // shapes, with its id (Date.now()-random)) and deleting every
   // other tracker on the token (Armor, Pilot HP, ...). v453: the
   // colors are fixed too — HP emerald (6), Heat orange (3),
-  // Overshield blue (8), Evasion cyan (7), E-Def pink (1), the Owl
-  // Trackers palette indices; existing trackers are recolored on
-  // every push. v454: the trackers are always ordered HP, Heat,
-  // Overshield, Evasion, E-Def (the menu renders the array in
-  // order). v455: Overshield is back — instead of deleting its
+  // Overshield blue (8), Structure yellow (4), Stress red (2),
+  // Evasion cyan (7), E-Def pink (1), the Owl Trackers palette
+  // indices; existing trackers are recolored on every push. v454:
+  // the trackers are always ordered HP, Heat, Overshield, Structure,
+  // Stress, Evasion, E-Def (the menu renders the array in order). v455: Overshield is back — instead of deleting its
   // tracker at 0, the tracker stays and only its map display turns
   // off (showOnMap false at 0, true above 0); HP and Heat always
   // show on the map. v503: Evasion and E-Def NEVER show on the map
@@ -701,8 +711,8 @@ async function initObrSync(){
     }
     const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : [];
     const vals = sheetTokenValues();
-    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax') };
-    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', evasion: 'Evasion', edefense: 'E-Def' };
+    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax'), structure: get('mech.structureMax'), stress: get('mech.stressMax') };
+    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', structure: 'Structure', stress: 'Stress', evasion: 'Evasion', edefense: 'E-Def' };
     // v453/v454/v455: fixed colors — the Owl Trackers palette is a
     // number 0-8 (colorHelpers.tsx: 0 fuchsia, 1 pink, 2 red, 3 orange,
     // 4 yellow, 5 lime, 6 emerald, 7 cyan, 8 blue). HP emerald, Heat
@@ -713,8 +723,11 @@ async function initObrSync(){
     // (dark rgb(131,110,52), light rgb(197,173,120) — index.css) and
     // there is no bright yellow in the nine; orange (3) is the
     // cleanest warm color available. v503: Evasion cyan (7), E-Def
-    // pink (1) — both distinct from the three map bars.
-    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, evasion: 7, edefense: 1 };
+    // pink (1) — both distinct from the three map bars. v531:
+    // Structure yellow (4) and Stress red (2) — separated from Heat
+    // orange (3) by Overshield blue and Structure yellow in the menu
+    // order, so the warm bars do not sit next to each other.
+    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, structure: 4, stress: 2, evasion: 7, edefense: 1 };
     // v503: Evasion and E-Def never show on the map — they are
     // reference numbers in the menu only.
     const otShowOnMap = (k) => (k === 'evasion' || k === 'edefense') ? false : (k === 'overshield' ? vals.overshield > 0 : true);
@@ -730,7 +743,7 @@ async function initObrSync(){
       if (!t || typeof t !== 'object') continue;
       const k = typeof t.name === 'string' ? OT_NAME_MAP[t.name.trim().toLowerCase()] : undefined;
       if (!k){
-        // Not one of the three — the tracker owns the format: delete it.
+        // Not one of ours — the tracker owns the format: delete it.
         deleted.push(typeof t.name === 'string' && t.name ? t.name : '(без имени)');
         continue;
       }
@@ -747,10 +760,12 @@ async function initObrSync(){
       oldOrder.push(k);
     }
     // v454: the trackers are always ordered HP, Heat, Overshield,
-    // Evasion, E-Def — the extension menu renders the array in
-    // order, so this puts HP first.
+    // Structure, Stress, Evasion, E-Def — the extension menu renders
+    // the array in order, so this puts HP first. v531: Structure and
+    // Stress sit between the map bars and the derived reference
+    // numbers, so the relative order of the old five is unchanged.
     const next = [];
-    for (const k of ['hp', 'heat', 'overshield', 'evasion', 'edefense']){
+    for (const k of ['hp', 'heat', 'overshield', 'structure', 'stress', 'evasion', 'edefense']){
       if (kept[k]){ next.push(kept[k]); continue; }
       // Missing — create it in our format (Overshield too, even at 0 —
       // v455: it stays, with its map display off until it is above 0).
@@ -798,7 +813,9 @@ async function initObrSync(){
     if (!values || !lastTokenValues) return;
     const next = {};
     let any = false;
-    for (const k of ['hp', 'heat', 'overshield']){
+    // v531: Structure and Stress sync back from the token too — a DM
+    // edit on the map lands in the sheet like an HP edit does.
+    for (const k of ['hp', 'heat', 'overshield', 'structure', 'stress']){
       if (typeof values[k] !== 'number' || values[k] === lastTokenValues[k]) continue;
       next[k] = values[k];
       any = true;
@@ -809,7 +826,7 @@ async function initObrSync(){
     // change (a real edit touches one tracker at a time). Do not adopt
     // it; push the sheet's values back instead.
     const zeroed = Object.keys(next).filter(k => next[k] === 0);
-    if (zeroed.length >= 2 && (get('mech.hp') !== 0 || get('mech.heat') !== 0 || get('mech.overshield') !== 0)){
+    if (zeroed.length >= 2 && (get('mech.hp') !== 0 || get('mech.heat') !== 0 || get('mech.overshield') !== 0 || get('mech.structure') !== 0 || get('mech.stress') !== 0)){
       console.log('[lancer-ot] токен сброшен в нули (Insert Default?) — восстанавливаю значения листа');
       pushTokenSoon();
       return;
@@ -819,9 +836,11 @@ async function initObrSync(){
       if (typeof next.hp === 'number') set('mech.hp', Math.max(0, Math.min(next.hp, get('mech.hpMax') || next.hp)));
       if (typeof next.heat === 'number') set('mech.heat', Math.max(0, Math.min(next.heat, get('mech.heatMax') || next.heat)));
       if (typeof next.overshield === 'number') set('mech.overshield', Math.max(0, next.overshield));
+      if (typeof next.structure === 'number') set('mech.structure', Math.max(0, Math.min(next.structure, get('mech.structureMax') || next.structure)));
+      if (typeof next.stress === 'number') set('mech.stress', Math.max(0, Math.min(next.stress, get('mech.stressMax') || next.stress)));
       save(); renderCounters(); renderLists();
       lastTokenValues = { ...lastTokenValues, ...next };
-      const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
+      const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', structure: 'Structure', stress: 'Stress' };
       const otName = (currentBinding && currentBinding.tokenName) || '—';
       setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(next).map(k => otLabel[k] + ' ' + next[k]).join(', '));
     } finally { applyingToken = false; }
@@ -915,7 +934,10 @@ async function initObrSync(){
     const sheet = sheetTokenValues();
     const toAdopt = {};
     let anyAdopt = false;
-    for (const k of ['hp', 'heat', 'overshield']){
+    // v531: Structure and Stress arbitrate like HP/Heat — the room
+    // payload carries them too (roomData.structure / .stress), so the
+    // same per-value two-agree rule applies.
+    for (const k of ['hp', 'heat', 'overshield', 'structure', 'stress']){
       if (typeof vals[k] !== 'number' || vals[k] === sheet[k]) continue;
       const roomV = roomData && typeof roomData[k] === 'number' ? roomData[k] : undefined;
       // Room == sheet -> the sheet is the published state, the token is
@@ -932,8 +954,10 @@ async function initObrSync(){
         if (typeof toAdopt.hp === 'number') set('mech.hp', Math.max(0, Math.min(toAdopt.hp, get('mech.hpMax') || toAdopt.hp)));
         if (typeof toAdopt.heat === 'number') set('mech.heat', Math.max(0, Math.min(toAdopt.heat, get('mech.heatMax') || toAdopt.heat)));
         if (typeof toAdopt.overshield === 'number') set('mech.overshield', Math.max(0, toAdopt.overshield));
+        if (typeof toAdopt.structure === 'number') set('mech.structure', Math.max(0, Math.min(toAdopt.structure, get('mech.structureMax') || toAdopt.structure)));
+        if (typeof toAdopt.stress === 'number') set('mech.stress', Math.max(0, Math.min(toAdopt.stress, get('mech.stressMax') || toAdopt.stress)));
         save(); renderCounters(); renderLists();
-        const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield' };
+        const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', structure: 'Structure', stress: 'Stress' };
         const otName = (currentBinding && currentBinding.tokenName) || '—';
         setObrTokenStatus('Токен: ' + otName + ' — принял с токена ' + Object.keys(toAdopt).map(k => otLabel[k] + ' ' + toAdopt[k]).join(', '));
       } finally { applyingToken = false; }
