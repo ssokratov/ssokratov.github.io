@@ -681,16 +681,17 @@ async function initObrSync(){
   // shapes, with its id (Date.now()-random)) and deleting every
   // other tracker on the token (Armor, Pilot HP, ...). v453: the
   // colors are fixed too — HP emerald (6), Heat orange (3),
-  // Overshield blue (8), Structure yellow (4), Stress red (2),
-  // Evasion cyan (7), E-Def pink (1), the Owl Trackers palette
-  // indices; existing trackers are recolored on every push. v454:
-  // the trackers are always ordered HP, Heat, Overshield, Structure,
-  // Stress, Evasion, E-Def (the menu renders the array in order). v455: Overshield is back — instead of deleting its
+  // Structure emerald (6, same as HP), Stress orange (3, same as
+  // Heat), Overshield blue (8), Evasion cyan (7), E-Def cyan (7,
+  // same as Evasion), the Owl Trackers palette indices; existing
+  // trackers are recolored on every push. v454: the trackers are
+  // always ordered HP, Heat, Structure, Stress, Overshield, Evasion,
+  // E-Def (the menu renders the array in order). v455: Overshield is back — instead of deleting its
   // tracker at 0, the tracker stays and only its map display turns
   // off (showOnMap false at 0, true above 0); HP and Heat always
   // show on the map. v503: Evasion and E-Def NEVER show on the map
   // (showOnMap false always) — they are reference numbers in the
-  // menu, not map clutter. Runs on bind, on open/resume (via the
+  // menu, not map clutter. v532: Structure and Stress neither. Runs on bind, on open/resume (via the
   // adopt) and on every local change (debounced) — so a new-scene
   // token gets its trackers at once, and the DM never needs Insert
   // Default.
@@ -723,14 +724,16 @@ async function initObrSync(){
     // (dark rgb(131,110,52), light rgb(197,173,120) — index.css) and
     // there is no bright yellow in the nine; orange (3) is the
     // cleanest warm color available. v503: Evasion cyan (7), E-Def
-    // pink (1) — both distinct from the three map bars. v531:
-    // Structure yellow (4) and Stress red (2) — separated from Heat
-    // orange (3) by Overshield blue and Structure yellow in the menu
-    // order, so the warm bars do not sit next to each other.
-    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, structure: 4, stress: 2, evasion: 7, edefense: 1 };
+    // was pink (1). v532: E-Def is cyan (7) like Evasion — the user
+    // recolored it in the menu himself (fewer colors, and the tracker
+    // would have recolored it back to pink on the next push);
+    // Structure is emerald (6) like HP and Stress orange (3) like
+    // Heat, so the second row repeats the first row's colors.
+    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, structure: 6, stress: 3, evasion: 7, edefense: 7 };
     // v503: Evasion and E-Def never show on the map — they are
-    // reference numbers in the menu only.
-    const otShowOnMap = (k) => (k === 'evasion' || k === 'edefense') ? false : (k === 'overshield' ? vals.overshield > 0 : true);
+    // reference numbers in the menu only. v532: Structure and Stress
+    // neither — the user wants them in the menu only, not on the map.
+    const otShowOnMap = (k) => (k === 'evasion' || k === 'edefense' || k === 'structure' || k === 'stress') ? false : (k === 'overshield' ? vals.overshield > 0 : true);
     // The extension's own id formula (trackerHelpersBasic.ts):
     // id is Date.now()-random.
     const otCreateId = () => Date.now() + '-' + Math.floor(Math.random() * 10000);
@@ -759,13 +762,13 @@ async function initObrSync(){
       kept[k] = nv;
       oldOrder.push(k);
     }
-    // v454: the trackers are always ordered HP, Heat, Overshield,
-    // Structure, Stress, Evasion, E-Def — the extension menu renders
-    // the array in order, so this puts HP first. v531: Structure and
-    // Stress sit between the map bars and the derived reference
-    // numbers, so the relative order of the old five is unchanged.
+    // v454: the trackers are always ordered HP, Heat, Structure,
+    // Stress, Overshield, Evasion, E-Def — the extension menu renders
+    // the array in order, so this puts HP first. v532: Structure and
+    // Stress sit right after HP and Heat, before Overshield, so the
+    // second row repeats the first row's colors (green, orange).
     const next = [];
-    for (const k of ['hp', 'heat', 'overshield', 'structure', 'stress', 'evasion', 'edefense']){
+    for (const k of ['hp', 'heat', 'structure', 'stress', 'overshield', 'evasion', 'edefense']){
       if (kept[k]){ next.push(kept[k]); continue; }
       // Missing — create it in our format (Overshield too, even at 0 —
       // v455: it stays, with its map display off until it is above 0).
