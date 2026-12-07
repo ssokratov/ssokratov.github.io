@@ -160,6 +160,12 @@
   #roster.view-status .player:not(.is-token) .stat-line, #roster.view-tokens .player:not(.is-token) .stat-line { display:none; }
   #roster.view-status .player:not(.is-token) .avatar-del, #roster.view-tokens .player:not(.is-token) .avatar-del { display:none; }
   #roster.view-tokens .player .badge { display:none; }
+  /* v536: in Tokens only the panel loses the open-tracker button
+     and the divider, so the whole panel fits the narrow 250px
+     popover. The view class also lives on <body> (see
+     applyRosterView) because #encPanel sits before #roster. */
+  body.view-tokens #encPanel [data-enc="open"] { display:none; }
+  body.view-tokens #encPanel .st-sep { display:none; }
   /* v505: the stats line (characters only) — "8 ❤️ 4 🛡️ • 0 🌡️
   4 ☢️": HP, Structure, a dot separator, Heat, Stress. HP and Heat
   live in Owl Trackers too; Evasion and E-Def stay there only
@@ -425,6 +431,10 @@ const ENC_ICON_VIEW = '<svg viewBox="0 0 24 24" width="16" height="16" fill="non
 // too). The choice is per-device (localStorage) and only hides
 // things with CSS — the stats keep tracking and syncing.
 const ROSTER_VIEWS = ['all', 'status', 'tokens'];
+// v536: the popover width — 300 is the manifest width (v514);
+// Tokens only narrows it to 250 so the panel fits.
+const POPOVER_WIDTH = 300;
+const POPOVER_WIDTH_TOKENS = 250;
 let rosterView = 'all';
 try { const _rv = localStorage.getItem('lancer-tracker/rosterView'); if (ROSTER_VIEWS.includes(_rv)) rosterView = _rv; } catch (e){}
 function applyRosterView(){
@@ -432,6 +442,16 @@ function applyRosterView(){
   if (!el) return;
   el.classList.toggle('view-status', rosterView === 'status');
   el.classList.toggle('view-tokens', rosterView === 'tokens');
+  // v536: the view class also lives on <body> so the panel (a
+  // sibling that comes BEFORE #roster) can react to it — Tokens
+  // only hides the open button and the divider there.
+  document.body.classList.toggle('view-status', rosterView === 'status');
+  document.body.classList.toggle('view-tokens', rosterView === 'tokens');
+  // v536: Tokens only narrows the popover to 250px; the other
+  // views restore the manifest width. setWidth is guarded — it
+  // may not exist on older SDKs.
+  try { if (OBR.action.setWidth) OBR.action.setWidth(rosterView === 'tokens' ? POPOVER_WIDTH_TOKENS : POPOVER_WIDTH).catch(() => {}); } catch (e){}
+  fitHeight();
 }
 function cycleRosterView(){
   rosterView = ROSTER_VIEWS[(ROSTER_VIEWS.indexOf(rosterView) + 1) % ROSTER_VIEWS.length];
@@ -448,17 +468,18 @@ function renderEncPanel(enc, entries){
   // buttons group, in both states — active encounter and none. The
   // bottom "Открыть трекер" button is gone entirely.
   const openBtn = '<button type="button" class="enc-btn" data-enc="open" title="Open tracker">' + ENC_ICON_LIST + '</button>';
-  // v533: the view button sits at the end of the first section,
-  // right after the open-tracker button; the separator after it
-  // splits the buttons into two sections — the left one (open
-  // tracker + view) is not about the initiative, the right one is.
+  // v533: the view button and the separator split the buttons into
+  // two sections — the left one (view + open tracker) is not about
+  // the initiative, the right one is. v536: the view button sits
+  // FIRST now, before the open-tracker button, so it does not jump
+  // when the open button is hidden in Tokens only.
   const viewBtn = '<button type="button" class="enc-btn" data-enc="view" title="View all data -> Statuses and tokens -> Tokens only">' + ENC_ICON_VIEW + '</button>';
   const viewSep = '<span class="st-sep">|</span>';
   if (!enc.active){
     // v502: no "NOT IN INITIATIVE" text — the left side stays empty.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text"></span><span class="enc-btns">'
-      + openBtn
       + viewBtn
+      + openBtn
       + viewSep
       + addBtn
       + '<button type="button" class="enc-btn" data-enc="start" title="Start encounter">' + ENC_ICON_PLAY + '</button>'
@@ -476,8 +497,8 @@ function renderEncPanel(enc, entries){
     // before Next now. v507: the save button and the "+" are swapped
     // — save sits before "+" now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
-      + openBtn
       + viewBtn
+      + openBtn
       + viewSep
       + '<button type="button" class="enc-btn" data-enc="save" title="Save order">' + ENC_ICON_SAVE + '</button>'
       + addBtn
