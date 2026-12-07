@@ -11,24 +11,15 @@
      header and it can stay transparent. The body itself never
      scrolls (overflow:hidden); only #roster does. */
   body { margin:0; color:#e8ecf1; font:15px/1.4 Roboto, sans-serif; box-sizing:border-box; display:flex; flex-direction:column; height:100vh; overflow:hidden; }
-  /* v497: a thin rounded scrollbar, copied from Pretty Sordid
-     Initiative's index.css — the browser default is a thick light
-     bar that looks out of place on the dark popover. PSI excludes
-     html/body (their list is an inner scroll container), but the
-     popover scrolls on <body>, so body is styled too. Firefox gets
-     the matching thin scrollbar via scrollbar-width/color. */
-  ::-webkit-scrollbar { background-color:transparent; border-radius:100px; }
-  ::-webkit-scrollbar:vertical { width:10px; }
-  ::-webkit-scrollbar:horizontal { height:10px; }
-  ::-webkit-scrollbar:hover { background-color:rgba(255,255,255,0.09); }
-  /* v501: no arrow buttons at the ends of the scrollbar — the
-     default up/down arrows look out of place on the thin bar. */
-  ::-webkit-scrollbar-button { display:none; }
-  ::-webkit-scrollbar-thumb { background-color:rgba(255,255,255,0.5); border-radius:16px; background-clip:padding-box; border:2px solid transparent; }
-  ::-webkit-scrollbar-thumb:vertical { min-height:10px; }
-  ::-webkit-scrollbar-thumb:horizontal { min-width:10px; }
-  ::-webkit-scrollbar-thumb:active { background-color:rgba(255,255,255,0.61); }
-  * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.5) transparent; }
+  /* v535: no scrollbar at all in the popover — it sat on the right
+     edge next to the drag handle and annoyed. The roster still
+     scrolls by touch/drag, there is just no bar. Firefox hides it
+     with scrollbar-width:none; WebKit/Blink with a zero-size
+     scrollbar. This supersedes the v497 thin styled bar (and the
+     v501 no-arrows rule — there is no bar left to put arrows on).
+     The main tracker keeps its styled scrollbar. */
+  * { scrollbar-width:none; }
+  ::-webkit-scrollbar { width:0; height:0; display:none; }
   #msg { margin:0 0 12px; color:#9aa7b5; font-size:13px; text-align:center; }
   .player { border-radius:0; padding:5px 10px; padding-right:0; padding-left:6px; margin-bottom:5px; }
   /* v479: FLIP transition for the live-reorder drag. */
