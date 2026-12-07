@@ -104,7 +104,7 @@
   of pushed up by a big bottom gap. */
   .enc-panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 10px; margin-bottom:0; }
   .enc-text { font:700 13px Roboto, sans-serif; letter-spacing:.5px; color:#e8ecf1; text-transform:uppercase; white-space:nowrap; }
-  .enc-btns { display:flex; gap:6px; align-items:center; }
+  .enc-btns { display:flex; gap:2px; align-items:center; }
   .enc-btn { display:flex; align-items:center; justify-content:center; width:32px; height:28px; padding:0; background:none; border:0; color:#e8ecf1; border-radius:6px; cursor:pointer; font:700 13px Roboto, sans-serif; }
   .enc-btn:hover { color:#ffb000 !important; }
   /* v483: the End confirm replaces the whole panel — the question
@@ -150,6 +150,20 @@
   no border-radius anywhere on them (the v527 8px is gone). The
   character Unbind × stays a round 50% corner button. */
   .player.is-token .avatar-unbind { top:0; right:0; width:28px; height:28px; background:rgba(0,0,0,.68); color:#fff; font:400 18px/28px Roboto, sans-serif; }
+  /* v533: roster view modes — the panel button cycles View all data
+     -> Statuses and tokens -> Tokens only. In the compact modes a
+     character card takes exactly the token layout: one line, 28px
+     avatar, no stats line. The stats are only hidden, never
+     removed — they keep tracking and syncing. The GM delete button
+     under the avatar is hidden too, so the card stays one line
+     (delete stays available in the full view). In Tokens only the
+     status badges are hidden on both card types as well. */
+  #roster.view-status .player:not(.is-token) .player-main, #roster.view-tokens .player:not(.is-token) .player-main { align-items:center; }
+  #roster.view-status .player:not(.is-token) .avatar-col, #roster.view-tokens .player:not(.is-token) .avatar-col { flex-basis:28px; }
+  #roster.view-status .player:not(.is-token) .avatar, #roster.view-status .player:not(.is-token) .avatar-btn, #roster.view-status .player:not(.is-token) .avatar-wrap, #roster.view-status .player:not(.is-token) .avatar-ph, #roster.view-tokens .player:not(.is-token) .avatar, #roster.view-tokens .player:not(.is-token) .avatar-btn, #roster.view-tokens .player:not(.is-token) .avatar-wrap, #roster.view-tokens .player:not(.is-token) .avatar-ph { width:28px; height:28px; }
+  #roster.view-status .player:not(.is-token) .stat-line, #roster.view-tokens .player:not(.is-token) .stat-line { display:none; }
+  #roster.view-status .player:not(.is-token) .avatar-del, #roster.view-tokens .player:not(.is-token) .avatar-del { display:none; }
+  #roster.view-tokens .player .badge { display:none; }
   /* v505: the stats line (characters only) — "8 ❤️ 4 🛡️ • 0 🌡️
   4 ☢️": HP, Structure, a dot separator, Heat, Stress. HP and Heat
   live in Owl Trackers too; Evasion and E-Def stay there only
@@ -406,6 +420,28 @@ const ENC_ICON_STOP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="cur
 // top + three lines inside, the bottom one shorter), not the plain
 // three-line list.
 const ENC_ICON_LIST = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h6"/><path d="M9 19h4"/></svg>';
+// v533: the roster view button — a collapse icon (two chevrons
+// pointing at each other): the cards fold down to one line.
+const ENC_ICON_VIEW = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5l6 5 6-5"/><path d="M6 19l6-5 6 5"/></svg>';
+// v533: roster view modes — View all data (everything, the current
+// layout), Statuses and tokens (character cards fold to the token
+// one-line layout, stats hidden), Tokens only (same, badges hidden
+// too). The choice is per-device (localStorage) and only hides
+// things with CSS — the stats keep tracking and syncing.
+const ROSTER_VIEWS = ['all', 'status', 'tokens'];
+let rosterView = 'all';
+try { const _rv = localStorage.getItem('lancer-tracker/rosterView'); if (ROSTER_VIEWS.includes(_rv)) rosterView = _rv; } catch (e){}
+function applyRosterView(){
+  const el = document.getElementById('roster');
+  if (!el) return;
+  el.classList.toggle('view-status', rosterView === 'status');
+  el.classList.toggle('view-tokens', rosterView === 'tokens');
+}
+function cycleRosterView(){
+  rosterView = ROSTER_VIEWS[(ROSTER_VIEWS.indexOf(rosterView) + 1) % ROSTER_VIEWS.length];
+  try { localStorage.setItem('lancer-tracker/rosterView', rosterView); } catch (e){}
+  applyRosterView();
+}
 function renderEncPanel(enc, entries){
   const panel = document.getElementById('encPanel');
   if (!panel) return;
@@ -416,10 +452,18 @@ function renderEncPanel(enc, entries){
   // buttons group, in both states — active encounter and none. The
   // bottom "Открыть трекер" button is gone entirely.
   const openBtn = '<button type="button" class="enc-btn" data-enc="open" title="Open tracker">' + ENC_ICON_LIST + '</button>';
+  // v533: the view button sits at the end of the first section,
+  // right after the open-tracker button; the separator after it
+  // splits the buttons into two sections — the left one (open
+  // tracker + view) is not about the initiative, the right one is.
+  const viewBtn = '<button type="button" class="enc-btn" data-enc="view" title="View all data -> Statuses and tokens -> Tokens only">' + ENC_ICON_VIEW + '</button>';
+  const viewSep = '<span class="st-sep">|</span>';
   if (!enc.active){
     // v502: no "NOT IN INITIATIVE" text — the left side stays empty.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text"></span><span class="enc-btns">'
       + openBtn
+      + viewBtn
+      + viewSep
       + addBtn
       + '<button type="button" class="enc-btn" data-enc="start" title="Start encounter">' + ENC_ICON_PLAY + '</button>'
       + '</span></div>';
@@ -437,6 +481,8 @@ function renderEncPanel(enc, entries){
     // — save sits before "+" now.
     panel.innerHTML = '<div class="enc-panel"><span class="enc-text">ROUND ' + enc.round + '</span><span class="enc-btns">'
       + openBtn
+      + viewBtn
+      + viewSep
       + '<button type="button" class="enc-btn" data-enc="save" title="Save order">' + ENC_ICON_SAVE + '</button>'
       + addBtn
       + '<button type="button" class="enc-btn enc-end" data-enc="end" title="End encounter">' + ENC_ICON_STOP + '</button>'
@@ -449,6 +495,10 @@ function renderEncPanel(enc, entries){
       if (act === 'open'){
         // v502: the list-icon button opens the full tracker.
         openTracker().catch(() => {});
+      } else if (act === 'view'){
+        // v533: cycle the roster views — View all data -> Statuses
+        // and tokens -> Tokens only.
+        cycleRosterView();
       } else if (act === 'add'){
         addSelectedTokens();
       } else if (act === 'start'){
@@ -1574,6 +1624,8 @@ OBR.onReady(async () => {
     // v456: the role decides who sees the bind/delete controls.
     try { myRole = await OBR.player.getRole(); } catch (e){ myRole = 'PLAYER'; }
     await refreshSceneItems();
+    // v533: apply the saved roster view before the first render.
+    applyRosterView();
     renderRoster(await OBR.room.getMetadata());
     OBR.room.onMetadataChange(renderRoster);
     OBR.scene.items.onChange(scheduleRosterRefresh);
