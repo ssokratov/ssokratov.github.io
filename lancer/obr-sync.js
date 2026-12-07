@@ -299,10 +299,10 @@ async function initObrSync(){
   // Overshield / Structure / Stress trackers with this sheet, both
   // ways, while the token is bound. v451: the tracker OWNS the format
   // for character tokens (the DM agreed) — on bind it creates the
-  // trackers in our format (HP, Heat, Structure and Stress as
-  // value-max bars, Overshield as a counter) with the sheet's values,
-  // and deletes every other tracker on the token (Armor, Evasion,
-  // Pilot HP, ...). No passive "only update what exists" logic: a
+  // trackers in our format (HP and Heat as value-max bars, the rest
+  // as plain values — v537) with the sheet's values, and deletes
+  // every other tracker on the token (Pilot HP, ...). No passive
+  // "only update what exists" logic: a
   // new-scene token has no trackers, and Insert Default fills them
   // with zeros that would clobber the real HP.
   // The tracker is the source of truth on bind (live) and while it is
@@ -323,12 +323,14 @@ async function initObrSync(){
   // but the numbers still need to live somewhere). The names are the
   // roster labels — "Evasion" and "E-Def" (plus "E-Defense" as an
   // alias, in case one was created by hand under the long name).
-  // v531: Structure and Stress join the format as value-max bars
-  // (like HP and Heat) — they had only the room-payload channel,
-  // and a stale payload re-stamp (bridge, second tab) could clobber
-  // a fresh edit with no token to repair it from; HP never had that
-  // problem because the token holds it too.
-  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield', 'structure': 'structure', 'stress': 'stress', 'evasion': 'evasion', 'e-def': 'edefense', 'e-defense': 'edefense' };
+  // v531: Structure and Stress join the format — they had only the
+  // room-payload channel, and a stale payload re-stamp (bridge,
+  // second tab) could clobber a fresh edit with no token to repair
+  // it from; HP never had that problem because the token holds it
+  // too. v537: they are plain values now, not value-max bars, and
+  // Armor and Sensors join the format (plain values, like
+  // Evasion and E-Def — derived stats, one way only).
+  const OT_NAME_MAP = { 'hp': 'hp', 'heat': 'heat', 'overshield': 'overshield', 'structure': 'structure', 'stress': 'stress', 'evasion': 'evasion', 'e-def': 'edefense', 'e-defense': 'edefense', 'armor': 'armor', 'sensors': 'sensors' };
   let currentBinding = null; // {tokenId, tokenName} of my character's token
   let lastTokenValues = null; // the values as last written/read on the token
   let applyingToken = false; // applying token values — suppress the token echo push
@@ -621,7 +623,11 @@ async function initObrSync(){
       // v503: Evasion and E-Def are derived stats (frame + systems),
       // pushed one way only — the token never writes them back.
       evasion: Math.max(0, Math.floor(get('mech.evasion') || 0)),
-      edefense: Math.max(0, Math.floor(get('mech.edef') || 0))
+      edefense: Math.max(0, Math.floor(get('mech.edef') || 0)),
+      // v537: Armor and Sensors join them — derived stats too, plain
+      // numbers in the menu, never on the map.
+      armor: Math.max(0, Math.floor(get('mech.armor') || 0)),
+      sensors: Math.max(0, Math.floor(get('mech.sensors') || 0))
     };
   }
   // Read the named trackers off a token item (only the ones that
@@ -674,27 +680,30 @@ async function initObrSync(){
     tokenTimer = setTimeout(pushTokenNow, 300);
   }
   // v451: the tracker OWNS the Owl Trackers format on the bound token.
-  // Push the sheet's HP / Heat / Overshield / Structure / Stress /
-  // Evasion / E-Def, creating any missing tracker in our format (HP and Heat as
-  // value-max bars, Overshield as a counter, Evasion and E-Def as
-  // plain values — the extension's own createBar/createCounter
+  // Push the sheet's Evasion / E-Def / Armor / Sensors / HP /
+  // Structure / Overshield / Heat / Stress, creating any missing
+  // tracker in our format (HP and Heat as value-max bars, the rest
+  // as plain values — the extension's own createBar/createCounter
   // shapes, with its id (Date.now()-random)) and deleting every
-  // other tracker on the token (Armor, Pilot HP, ...). v453: the
+  // other tracker on the token (Pilot HP, ...). v453: the
   // colors are fixed too — HP emerald (6), Heat orange (3),
   // Structure emerald (6, same as HP), Stress orange (3, same as
-  // Heat), Overshield blue (8), Evasion cyan (7), E-Def cyan (7,
-  // same as Evasion), the Owl Trackers palette indices; existing
-  // trackers are recolored on every push. v454: the trackers are
-  // always ordered HP, Heat, Structure, Stress, Overshield, Evasion,
-  // E-Def (the menu renders the array in order). v455: Overshield is back — instead of deleting its
-  // tracker at 0, the tracker stays and only its map display turns
-  // off (showOnMap false at 0, true above 0); HP and Heat always
-  // show on the map. v503: Evasion and E-Def NEVER show on the map
-  // (showOnMap false always) — they are reference numbers in the
-  // menu, not map clutter. v532: Structure and Stress neither. Runs on bind, on open/resume (via the
-  // adopt) and on every local change (debounced) — so a new-scene
-  // token gets its trackers at once, and the DM never needs Insert
-  // Default.
+  // Heat), Overshield blue (8), Evasion, E-Def, Armor and Sensors
+  // cyan (7), the Owl Trackers palette indices; existing trackers
+  // are recolored on every push. v454: the trackers are always
+  // ordered Evasion, E-Def, Armor, Sensors, HP, Structure,
+  // Overshield, Heat, Stress (the menu renders the array in order).
+  // v455: Overshield is back — instead of deleting its tracker at 0,
+  // the tracker stays and only its map display turns off (showOnMap
+  // false at 0, true above 0); HP and Heat always show on the map.
+  // v503: Evasion and E-Def NEVER show on the map (showOnMap false
+  // always) — they are reference numbers in the menu, not map
+  // clutter. v532: Structure and Stress neither. v537: Armor and
+  // Sensors join the reference numbers; Structure, Stress and
+  // Overshield are plain values now, not bars/counter. Runs on bind,
+  // on open/resume (via the adopt) and on every local change
+  // (debounced) — so a new-scene token gets its trackers at once,
+  // and the DM never needs Insert Default.
   async function pushTokenNow(){
     if (applyingToken) return;
     if (!currentBinding || !currentBinding.tokenId) return;
@@ -712,8 +721,8 @@ async function initObrSync(){
     }
     const trackers = token.metadata && Array.isArray(token.metadata[OT_KEY]) ? token.metadata[OT_KEY] : [];
     const vals = sheetTokenValues();
-    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax'), structure: get('mech.structureMax'), stress: get('mech.stressMax') };
-    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', structure: 'Structure', stress: 'Stress', evasion: 'Evasion', edefense: 'E-Def' };
+    const maxima = { hp: get('mech.hpMax'), heat: get('mech.heatMax') };
+    const otLabel = { hp: 'HP', heat: 'Heat', overshield: 'Overshield', structure: 'Structure', stress: 'Stress', evasion: 'Evasion', edefense: 'E-Def', armor: 'Armor', sensors: 'Sensors' };
     // v453/v454/v455: fixed colors — the Owl Trackers palette is a
     // number 0-8 (colorHelpers.tsx: 0 fuchsia, 1 pink, 2 red, 3 orange,
     // 4 yellow, 5 lime, 6 emerald, 7 cyan, 8 blue). HP emerald, Heat
@@ -729,11 +738,15 @@ async function initObrSync(){
     // would have recolored it back to pink on the next push);
     // Structure is emerald (6) like HP and Stress orange (3) like
     // Heat, so the second row repeats the first row's colors.
-    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, structure: 6, stress: 3, evasion: 7, edefense: 7 };
+    // v537: Armor and Sensors are cyan (7) like Evasion and E-Def —
+    // the whole first group is reference numbers in cyan.
+    const OT_VARIANT = { evasion: 'value', edefense: 'value', armor: 'value', sensors: 'value', hp: 'value-max', structure: 'value', overshield: 'value', heat: 'value-max', stress: 'value' };
+    const OT_COLOR = { hp: 6, heat: 3, overshield: 8, structure: 6, stress: 3, evasion: 7, edefense: 7, armor: 7, sensors: 7 };
     // v503: Evasion and E-Def never show on the map — they are
     // reference numbers in the menu only. v532: Structure and Stress
     // neither — the user wants them in the menu only, not on the map.
-    const otShowOnMap = (k) => (k === 'evasion' || k === 'edefense' || k === 'structure' || k === 'stress') ? false : (k === 'overshield' ? vals.overshield > 0 : true);
+    // v537: Armor and Sensors neither.
+    const otShowOnMap = (k) => (k === 'evasion' || k === 'edefense' || k === 'armor' || k === 'sensors' || k === 'structure' || k === 'stress') ? false : (k === 'overshield' ? vals.overshield > 0 : true);
     // The extension's own id formula (trackerHelpersBasic.ts):
     // id is Date.now()-random.
     const otCreateId = () => Date.now() + '-' + Math.floor(Math.random() * 10000);
@@ -755,26 +768,33 @@ async function initObrSync(){
       // v455: Overshield stays — its map display turns off at 0
       // (showOnMap), instead of deleting the tracker (v454).
       // v503: Evasion and E-Def never show on the map at all.
+      // v537: the format changed — Structure, Stress and Overshield
+      // are plain values now, not bars/counter. Migrate the variant
+      // (and drop the max / inlineMath a plain value does not have).
+      const wantVariant = OT_VARIANT[k];
       const nv = { ...t, value: vals[k], color: OT_COLOR[k], showOnMap: otShowOnMap(k) };
-      // Overshield has no maximum in the tracker — never touch max.
-      if (t.variant === 'value-max' && k !== 'overshield' && typeof maxima[k] === 'number') nv.max = maxima[k];
-      if (nv.value !== t.value || nv.max !== t.max || nv.color !== t.color || nv.showOnMap !== t.showOnMap) valueChanged = true;
+      if (t.variant !== wantVariant){
+        nv.variant = wantVariant;
+        if (wantVariant !== 'value-max') delete nv.max;
+        if (wantVariant !== 'counter') delete nv.inlineMath;
+      }
+      if (wantVariant === 'value-max' && typeof maxima[k] === 'number') nv.max = maxima[k];
+      if (nv.value !== t.value || nv.max !== t.max || nv.color !== t.color || nv.showOnMap !== t.showOnMap || nv.variant !== t.variant) valueChanged = true;
       kept[k] = nv;
       oldOrder.push(k);
     }
-    // v454: the trackers are always ordered HP, Heat, Structure,
-    // Stress, Overshield, Evasion, E-Def — the extension menu renders
-    // the array in order, so this puts HP first. v532: Structure and
-    // Stress sit right after HP and Heat, before Overshield, so the
-    // second row repeats the first row's colors (green, orange).
+    // v454: the trackers are always ordered Evasion, E-Def, Armor,
+    // Sensors, HP, Structure, Overshield, Heat, Stress — the
+    // extension menu renders the array in order, so the reference
+    // numbers come first (v537).
     const next = [];
-    for (const k of ['hp', 'heat', 'structure', 'stress', 'overshield', 'evasion', 'edefense']){
+    for (const k of ['evasion', 'edefense', 'armor', 'sensors', 'hp', 'structure', 'overshield', 'heat', 'stress']){
       if (kept[k]){ next.push(kept[k]); continue; }
       // Missing — create it in our format (Overshield too, even at 0 —
       // v455: it stays, with its map display off until it is above 0).
-      // v503: Evasion and E-Def are plain values (no max, no map
-      // display) — they are reference numbers, not bars.
-      const variant = k === 'overshield' ? 'counter' : (k === 'evasion' || k === 'edefense' ? 'value' : 'value-max');
+      // v503/v537: Evasion, E-Def, Armor and Sensors are plain values
+      // (no max, no map display) — they are reference numbers, not bars.
+      const variant = OT_VARIANT[k];
       const nt = {
         id: otCreateId(),
         variant: variant,
@@ -784,7 +804,6 @@ async function initObrSync(){
         showOnMap: otShowOnMap(k),
       };
       if (variant === 'value-max' && typeof maxima[k] === 'number') nt.max = maxima[k];
-      if (variant === 'counter') nt.inlineMath = false;
       next.push(nt);
       created.push(otLabel[k]);
     }
