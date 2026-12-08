@@ -361,8 +361,16 @@ async function playLockOnFx(tokenId){
     activeLockOnFx.set(tokenId, state);
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
-    // v549: lines converge in 0.5s; corners + text fade in 0.5–0.8s.
-    const fade = t => t < 0.5 ? 0 : t < 0.8 ? (t - 0.5) / 0.3 : t < 2.8 ? 1 : Math.max(0, 1 - (t - 2.8) / 0.7);
+    // v551: after converging (0.5s) the lines rotate counter-clockwise
+    // around the token centre, reaching 30° at the end (3.5s). In scene
+    // coordinates y grows downward, so visual counter-clockwise is a
+    // negative angle. Corners + text appear instantly at 0.5s (no
+    // fade-in); the fade-out is unchanged.
+    const LOCKON_FX_ROT = -Math.PI / 6; // -30°
+    const fadeOut = t => t < 2.8 ? 1 : Math.max(0, 1 - (t - 2.8) / 0.7);
+    const pop = t => t < 0.5 ? 0 : fadeOut(t);
+    const rotX = (x, y, a) => cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
+    const rotY = (x, y, a) => cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a);
     const setOp = (draft, o) => {
       const st = draft.style;
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
@@ -373,14 +381,17 @@ async function playLockOnFx(tokenId){
       const t = (performance.now() - start) / 1000;
       if (t >= 3.5){ stopLockOnFx(tokenId); return; }
       const k = easeOut(Math.min(1, t / 0.5));
-      const fo = fade(t);
+      const ang = t <= 0.5 ? 0 : LOCKON_FX_ROT * Math.min(1, (t - 0.5) / 3);
+      const fo = pop(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'line'){
-            d.endPosition = { x: r.sx + (r.ex - r.sx) * k, y: r.sy + (r.ey - r.sy) * k };
-            setOp(d, t < 2.8 ? 1 : fo);
+            const ex = r.sx + (r.ex - r.sx) * k, ey = r.sy + (r.ey - r.sy) * k;
+            d.startPosition = { x: rotX(r.sx, r.sy, ang), y: rotY(r.sx, r.sy, ang) };
+            d.endPosition = { x: rotX(ex, ey, ang), y: rotY(ex, ey, ang) };
+            setOp(d, fadeOut(t));
           } else if (r.kind === 'text'){
             // v549: a TEXT item's style lives at item.text.style, not item.style.
             if (d.text && d.text.style){ d.text.style.fillOpacity = fo; d.text.style.strokeOpacity = fo; }
