@@ -215,9 +215,19 @@ function bridgeSoon(){
 // a hard timeout deletes the items regardless. Bright green, greener
 // and brighter than the Lock On status teal (#0b7285).
 //
-// Per-user pref 'lancer-tracker/animations' (the checkbox in the OBR
-// block on the Rules tab), OFF by default — read fresh on every trigger,
-// so toggling it takes effect without reopening the room.
+// v549: the text never appeared — two causes, both in the Text item
+// shape (read from the SDK 3.1.0 sources, not the docs): (1) the
+// TextBuilder defaults TextContent.type to "RICH", and Owlbear renders
+// richText when type is RICH — plainText('LOCK ON') alone left the
+// default EMPTY rich paragraph on screen, so the text must be built
+// with .textType('PLAIN'); (2) the text style lives at item.text.style,
+// not item.style, so the fade wrote opacity into a field that does not
+// exist. The text role now writes d.text.style directly. Lines start at
+// the edges of the player's viewport now (the user's word — 1.8 token
+// sizes out is only the fallback when the viewport cannot be read) and
+// converge in 0.5s, all four arriving at once; the text sits right of
+// the top line, just above the top-right corner, appearing together with
+// the corners.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
@@ -283,14 +293,29 @@ async function playLockOnFx(tokenId){
     if (!(size > 0)) return;
     const minX = b.min.x, minY = b.min.y, maxX = b.max.x, maxY = b.max.y;
     const lw = Math.max(3, size * 0.035); // line width, scales with the token
-    const reach = size * 0.55; // how far outside the token the lines start
+    const reach = size * 1.8; // fallback if the viewport cannot be read
     const gap = size * 0.07; // corners sit this far outside the token
     const arm = size * 0.22; // corner bracket arm length
+    // v549: the lines start at the edges of the player's viewport (the
+    // visible screen edges in scene coordinates) and all four share the
+    // same 0.5s + easing, so they arrive at the token simultaneously
+    // even though the distances differ. Falls back to 1.8 token sizes
+    // out when the viewport cannot be read.
+    let vp = null;
+    try {
+      const [pos, vw, vh] = await Promise.all([OBR.viewport.getPosition(), OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
+      if (pos && typeof pos.x === 'number' && typeof pos.y === 'number' && typeof vw === 'number' && typeof vh === 'number' && vw > 0 && vh > 0) vp = { x: pos.x, y: pos.y, w: vw, h: vh };
+    } catch (e){}
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
     // 4 converging lines: outer end fixed, inner end travels to the token edge.
-    const dirs = [
+    const dirs = vp ? [
+      { sx: cx, sy: vp.y - vp.h / 2, ex: cx, ey: minY },
+      { sx: cx, sy: vp.y + vp.h / 2, ex: cx, ey: maxY },
+      { sx: vp.x - vp.w / 2, sy: cy, ex: minX, ey: cy },
+      { sx: vp.x + vp.w / 2, sy: cy, ex: maxX, ey: cy },
+    ] : [
       { sx: cx, sy: minY - reach, ex: cx, ey: minY },
       { sx: cx, sy: maxY + reach, ex: cx, ey: maxY },
       { sx: minX - reach, sy: cy, ex: minX, ey: cy },
@@ -313,16 +338,20 @@ async function playLockOnFx(tokenId){
     for (const [a, c] of segs){
       addRole(sdk.buildLine().startPosition({ x: a.x, y: a.y }).endPosition({ x: c.x, y: c.y }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(0).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'fade' });
     }
-    // Big LOCK ON above the token.
+    // Big LOCK ON above the token, right of the top line and just above
+    // the top-right corner (v549). textType('PLAIN') is required — the
+    // builder defaults the content type to RICH, and plainText alone
+    // renders the default empty rich paragraph (v549).
     const fs = Math.max(28, Math.round(size * 0.32));
-    const tw = fs * 4.6, th = fs * 1.25;
-    addRole(sdk.buildText().plainText('LOCK ON').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(LOCKON_FX_COLOR).fillOpacity(0).strokeColor(LOCKON_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.08 - th }).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'fade' });
+    const tw = fs * 4.6, th = fs * 1.5;
+    addRole(sdk.buildText().plainText('LOCK ON').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('LEFT').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(LOCKON_FX_COLOR).fillOpacity(0).strokeColor(LOCKON_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx + size * 0.06, y: minY - gap - arm - size * 0.06 - th }).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeLockOnFx.set(tokenId, state);
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
-    const fade = t => t < 0.7 ? 0 : t < 1.0 ? (t - 0.7) / 0.3 : t < 2.8 ? 1 : Math.max(0, 1 - (t - 2.8) / 0.7);
+    // v549: lines converge in 0.5s; corners + text fade in 0.5–0.8s.
+    const fade = t => t < 0.5 ? 0 : t < 0.8 ? (t - 0.5) / 0.3 : t < 2.8 ? 1 : Math.max(0, 1 - (t - 2.8) / 0.7);
     const setOp = (draft, o) => {
       const st = draft.style;
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
@@ -332,7 +361,7 @@ async function playLockOnFx(tokenId){
       if (activeLockOnFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.5){ stopLockOnFx(tokenId); return; }
-      const k = easeOut(Math.min(1, t / 0.7));
+      const k = easeOut(Math.min(1, t / 0.5));
       const fo = fade(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
@@ -341,6 +370,9 @@ async function playLockOnFx(tokenId){
           if (r.kind === 'line'){
             d.endPosition = { x: r.sx + (r.ex - r.sx) * k, y: r.sy + (r.ey - r.sy) * k };
             setOp(d, t < 2.8 ? 1 : fo);
+          } else if (r.kind === 'text'){
+            // v549: a TEXT item's style lives at item.text.style, not item.style.
+            if (d.text && d.text.style){ d.text.style.fillOpacity = fo; d.text.style.strokeOpacity = fo; }
           } else {
             setOp(d, fo);
           }
