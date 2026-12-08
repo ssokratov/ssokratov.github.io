@@ -202,9 +202,10 @@ function bridgeSoon(){
 // big LOCK ON appear above it. Shredded (v556): 3 parallel tapered
 // claw slashes rake diagonally across the token from one side, then 3
 // more from the other side, crossing the first set, and a big SHREDDED
-// appears above it. Exposed (v559): a shield over the token shatters
-// into 4 shards that fly apart and dissolve, and a big EXPOSED
-// appears above it. Everything fades out after ~3.0s. Local items are
+// appears above it. Exposed (v559, reworked v560): a whole shield
+// over the token shatters into 5 irregular shards that fly outward
+// and rotate counter-clockwise, and a big EXPOSED appears above it.
+// Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
 // the update loop runs at local speed.
@@ -597,14 +598,17 @@ async function playShreddedFx(tokenId){
 }
 
 // v559: Exposed animation — a shield drawn over the token shatters
-// into 4 shards that fly apart, spin and dissolve, then a big EXPOSED
-// appears centred above the token. The shield is built out of its 4
-// shards (a pentagon: flat top, sides tapering to a bottom point), so
-// the whole shield IS the shards — the shatter just moves them apart.
-// Timing: shield fades in 0–0.3s, shatters 0.5–1.2s, EXPOSED pops in
-// at 0.9s, fade 2.3–3.0s, total 3.0s. Same local-items pattern as the
-// other effects: no scene writes, per-user, setInterval 50ms, hard
-// delete at 3.2s.
+// into shards that fly apart, spin and dissolve, then a big EXPOSED
+// appears centred above the token. Timing: shield fades in 0–0.3s,
+// shatters 0.5–1.3s, EXPOSED pops in at 0.9s, fade 2.3–3.0s, total
+// 3.0s. Same local-items pattern as the other effects: no scene
+// writes, per-user, setInterval 50ms, hard delete at 3.2s.
+// v560: the shield is ONE whole path until the shatter (no cracks at
+// first), then it swaps for 5 irregular shards — jagged cracks from
+// an off-centre point to the 5 vertices, uneven sizes (30/23/14/18/
+// 15%) — and all of them rotate counter-clockwise while flying
+// outward from the centre. The v559 4-equal-quarters version looked
+// flat and showed its seams from the start.
 function stopExposedFx(tokenId){
   const cur = activeExposedFx.get(tokenId);
   if (!cur) return;
@@ -631,27 +635,45 @@ async function playExposedFx(tokenId){
     const minY = b.min.y;
     const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
     // Shield pentagon, slightly larger than the token: flat top, sides
-    // tapering to a bottom point. Split by the centre lines into 4
-    // shards: top-left, top-right, bottom-left, bottom-right.
+    // tapering to a bottom point. At first it is drawn as ONE whole
+    // path, so there are no cracks at all. At the shatter (0.5s) it is
+    // swapped for 5 irregular shards: the pentagon is split by jagged
+    // cracks from a slightly off-centre point to its 5 vertices, each
+    // crack kinking sideways, so the pieces have uneven angles and
+    // sizes (30/23/14/18/15% of the shield, verified numerically).
     const W = size * 0.55, T = size * 0.55, B = size * 0.6, SW = W * 0.92;
     const P = (x, y) => ({ x: cx + x, y: cy + y });
-    const shards = [
-      { pts: [P(-W, -T), P(0, -T), P(0, 0), P(-SW, 0)], spin: -0.6 },
-      { pts: [P(0, -T), P(W, -T), P(SW, 0), P(0, 0)], spin: 0.6 },
-      { pts: [P(-SW, 0), P(0, 0), P(0, B)], spin: 0.5 },
-      { pts: [P(0, 0), P(SW, 0), P(0, B)], spin: -0.5 },
-    ];
+    const V = [P(-W, -T), P(W, -T), P(SW, 0), P(0, B), P(-SW, 0)];
+    const C = { x: cx - size * 0.06, y: cy + size * 0.03 }; // crack centre, off-centre on purpose
+    // Kinked cracks: each crack runs from C to a vertex, kinking
+    // sideways part-way (fraction f, perpendicular offset o, in token
+    // sizes). The same kink point is shared by both neighbouring
+    // shards, so the pieces tile the shield exactly.
+    const kinks = V.map((v, i) => {
+      const f = [0.55, 0.62, 0.50, 0.58, 0.65][i], o = [0.06, -0.08, 0.05, -0.07, 0.04][i] * size;
+      const dx = v.x - C.x, dy = v.y - C.y, L = Math.hypot(dx, dy) || 1;
+      return { x: C.x + f * dx - (dy / L) * o, y: C.y + f * dy + (dx / L) * o };
+    });
+    const shards = V.map((v, i) => ({
+      pts: [v, V[(i + 1) % 5], kinks[(i + 1) % 5], C, kinks[i]],
+      spin: [-0.3, -0.45, -0.25, -0.4, -0.35][i], // all negative: counter-clockwise on screen (y grows down)
+    }));
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
-    for (const s of shards){
-      const cmds = [[0, s.pts[0].x, s.pts[0].y]];
-      for (let i = 1; i < s.pts.length; i++) cmds.push([1, s.pts[i].x, s.pts[i].y]);
+    const pathCmds = pts => {
+      const cmds = [[0, pts[0].x, pts[0].y]];
+      for (let i = 1; i < pts.length; i++) cmds.push([1, pts[i].x, pts[i].y]);
       cmds.push([5]);
+      return cmds;
+    };
+    // The whole shield first (bottom), the shards above it.
+    addRole(sdk.buildPath().commands(pathCmds(V)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shield' });
+    for (const s of shards){
       const ccx = s.pts.reduce((a, p) => a + p.x, 0) / s.pts.length;
       const ccy = s.pts.reduce((a, p) => a + p.y, 0) / s.pts.length;
       const dl = Math.hypot(ccx - cx, ccy - cy) || 1;
-      addRole(sdk.buildPath().commands(cmds).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shard', pts: s.pts, ccx, ccy, dx: (ccx - cx) / dl, dy: (ccy - cy) / dl, spin: s.spin });
+      addRole(sdk.buildPath().commands(pathCmds(s.pts)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shard', pts: s.pts, ccx, ccy, dx: (ccx - cx) / dl, dy: (ccy - cy) / dl, spin: s.spin });
     }
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 4.6, th = fs * 1.5;
@@ -673,17 +695,21 @@ async function playExposedFx(tokenId){
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopExposedFx(tokenId); return; }
       const appear = easeOut(Math.min(1, t / 0.3));
-      const q = easeOut(Math.min(1, Math.max(0, (t - 0.5) / 0.7)));
+      const q = easeOut(Math.min(1, Math.max(0, (t - 0.5) / 0.8)));
       const fo = fadeOut(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
-          if (r.kind === 'shard'){
-            // Rotate the shard around its own centroid, then fly it
-            // outward along its direction; it dissolves as it flies.
+          if (r.kind === 'shield'){
+            // Whole until the shatter, then gone — the shards take over.
+            setOp(d, appear * (t < 0.5 ? 1 : 0));
+          } else if (r.kind === 'shard'){
+            // Invisible until the shatter; then rotate around the own
+            // centroid (all spins negative = counter-clockwise on
+            // screen) and fly outward from the centre, dissolving.
             const a = r.spin * q, co = Math.cos(a), si = Math.sin(a);
-            const ox = r.dx * q * size * 0.35, oy = r.dy * q * size * 0.35;
+            const ox = r.dx * q * size * 0.4, oy = r.dy * q * size * 0.4;
             const cmds = [];
             r.pts.forEach((p, i) => {
               const rx = r.ccx + (p.x - r.ccx) * co - (p.y - r.ccy) * si + ox;
@@ -692,7 +718,7 @@ async function playExposedFx(tokenId){
             });
             cmds.push([5]);
             d.commands = cmds;
-            setOp(d, appear * (1 - q) * fo);
+            setOp(d, (t < 0.5 ? 0 : (1 - q)) * fo);
           } else if (r.kind === 'text'){
             if (d.text && d.text.style){ d.text.style.fillOpacity = pop(t); d.text.style.strokeOpacity = pop(t); }
           }

@@ -709,13 +709,14 @@ function fitHeight(){
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
 // Status badge colors mirror STATUS_INFO in index.html; unknown statuses
-// fall back to amber.
+// fall back to amber. v560: Lock On / Shredded / Exposed now match the
+// tracker (and the animation colours) — they were stale until then.
 const STATUS_COLORS = {
   'Danger Zone': '#ff6b6b', 'Down and Out': '#868e96', 'Engaged': '#e8590c',
-  'Exposed': '#e03131', 'Hidden': '#2f9e44', 'Invisible': '#7048e8',
+  'Exposed': '#ff7a00', 'Hidden': '#2f9e44', 'Invisible': '#7048e8',
   'Prone': '#a16207', 'Shut Down': '#495057', 'Immobilized': '#1971c2',
-  'Impaired': '#f08c00', 'Jammed': '#c2255c', 'Lock On': '#0b7285',
-  'Shredded': '#862e9c', 'Slowed': '#5c940d', 'Stunned': '#3b5bdb', 'Burn': '#d9480f'
+  'Impaired': '#f08c00', 'Jammed': '#c2255c', 'Lock On': '#00ff88',
+  'Shredded': '#c8d2dc', 'Slowed': '#5c940d', 'Stunned': '#3b5bdb', 'Burn': '#d9480f'
 };
 // v464: the Russian names and descriptions for the status tooltips
 // (mirrors STATUS_INFO in index.html — the popover is a separate page,
