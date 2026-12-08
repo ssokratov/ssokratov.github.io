@@ -95,9 +95,10 @@ async function bridgeOnce(){
     const d = meta[key];
     if (key.startsWith(PAYLOAD_PREFIX) && d && typeof d.updatedAt === 'number') lastSeenAt = Math.max(lastSeenAt, d.updatedAt);
   }
-  // v548: Lock On animation — watch for tokens that newly gained the
-  // marker (this pass already fetched the scene items).
-  watchLockOnMarkers(items);
+  // v548/v556: status animations — watch for tokens that newly gained
+  // a lock-on or shredded marker (this pass already fetched the scene
+  // items).
+  watchStatusMarkers(items);
   const updates = {};
   const statusLogs = {};
   for (const key of Object.keys(meta)){
@@ -195,12 +196,16 @@ function bridgeSoon(){
 
 // v548: Lock On animation (local items — OBR.scene.local).
 //
-// When a token newly gains a lock-on marker, draw the effect on THIS
-// player's screen only: 4 lines converge on the token from the four
-// sides, a 4-corner frame and a big LOCK ON appear above it, everything
-// fades out after ~3.0s. Local items are temporary and visible only to
-// the current user, so there are no scene writes, no duplicates across
-// clients, no network sync — and the update loop runs at local speed.
+// When a token newly gains a lock-on or shredded marker, draw the
+// effect on THIS player's screen only. Lock On: 4 lines converge on
+// the token from the four sides, a 4-corner frame and a big LOCK ON
+// appear above it. Shredded (v556): 3 parallel tapered claw slashes
+// rake diagonally across the token from one side, then 3 more from
+// the other side, crossing the first set, and a big SHREDDED appears
+// above it. Everything fades out after ~3.0s. Local items are
+// temporary and visible only to the current user, so there are no
+// scene writes, no duplicates across clients, no network sync — and
+// the update loop runs at local speed.
 //
 // Trigger: the bridge pass already fetches the scene items; the watcher
 // compares the lock-on markers against the set from the last pass.
@@ -234,12 +239,24 @@ function bridgeSoon(){
 // lines now start at the edges of the SCENE itself (the map image
 // bounds on the MAP layer), which are unambiguous scene coordinates
 // and the same for every player regardless of zoom or pan.
+// v556: Shredded animation — 6 tapered claw slashes (Path triangles,
+// wide at the entry, pointed at the exit) in two crossing sets of 3,
+// drawn in with a 0.08s stagger, 0.15s per slash; the second set
+// starts at 0.45s; SHREDDED pops in at 0.85s; fade 2.3–3.0s, total
+// 3.0s. Red #ff453a (the tracker's Shredded badge is purple #862e9c,
+// but red reads as claw gashes). Same trigger pattern as Lock On —
+// the watcher tracks both statuses and fires each effect when its
+// marker newly appears.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
+const SHREDDED_FX_COLOR = '#ff453a';
+const SHREDDED_FX_TEXT_STROKE = '#5c0a08';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
 const bgLockOnSet = new Set(); // tokenIds with a lock-on marker, last pass
-let bgLockOnSeeded = false;
+const bgShreddedSet = new Set(); // tokenIds with a shredded marker, last pass
+let bgMarkersSeeded = false;
 const activeLockOnFx = new Map(); // tokenId -> { ids, timer, kill }
+const activeShreddedFx = new Map(); // tokenId -> { ids, timer, kill }
 let fxSdkPromise = null;
 
 function animationsEnabled(){
@@ -248,30 +265,36 @@ function animationsEnabled(){
 function getFxSdk(){
   if (!fxSdkPromise){
     fxSdkPromise = import('https://esm.sh/@owlbear-rodeo/sdk').then(
-      m => (m && m.buildLine && m.buildText ? m : null),
+      m => (m && m.buildLine && m.buildText && m.buildPath ? m : null),
       () => null
     );
   }
   return fxSdkPromise;
 }
-function watchLockOnMarkers(items){
+function watchStatusMarkers(items){
   try {
-    const now = new Set();
+    const nowLockOn = new Set(), nowShredded = new Set();
     for (const it of items || []){
       if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || !it.attachedTo) continue;
       const m = it.metadata && it.metadata[LS_MARKER_NS];
-      if (!m || typeof m !== 'object' || m.statusId !== 'lock-on') continue;
-      now.add(it.attachedTo);
+      if (!m || typeof m !== 'object') continue;
+      if (m.statusId === 'lock-on') nowLockOn.add(it.attachedTo);
+      else if (m.statusId === 'shredded') nowShredded.add(it.attachedTo);
     }
-    if (!bgLockOnSeeded){
-      bgLockOnSeeded = true;
-      for (const id of now) bgLockOnSet.add(id);
+    if (!bgMarkersSeeded){
+      bgMarkersSeeded = true;
+      for (const id of nowLockOn) bgLockOnSet.add(id);
+      for (const id of nowShredded) bgShreddedSet.add(id);
       return;
     }
-    for (const id of now){
+    for (const id of nowLockOn){
       if (!bgLockOnSet.has(id)){ bgLockOnSet.add(id); playLockOnFx(id); }
     }
-    for (const id of [...bgLockOnSet]) if (!now.has(id)) bgLockOnSet.delete(id);
+    for (const id of nowShredded){
+      if (!bgShreddedSet.has(id)){ bgShreddedSet.add(id); playShreddedFx(id); }
+    }
+    for (const id of [...bgLockOnSet]) if (!nowLockOn.has(id)) bgLockOnSet.delete(id);
+    for (const id of [...bgShreddedSet]) if (!nowShredded.has(id)) bgShreddedSet.delete(id);
   } catch (e){}
 }
 function stopLockOnFx(tokenId){
@@ -446,6 +469,107 @@ async function playLockOnFx(tokenId){
     state.kill = setTimeout(() => stopLockOnFx(tokenId), 3200);
     tick();
   } catch (e){ log('lock-on fx failed: ' + (e && e.message ? e.message : e)); }
+}
+
+// v556: Shredded animation — 6 tapered claw slashes in two crossing
+// sets of 3, then a big SHREDDED above the token. Each slash is a Path
+// triangle: wide at the entry edge, pointed at the exit — it draws in
+// from the entry to the exit in 0.15s, staggered 0.08s within a set;
+// the second set (the other diagonal) starts at 0.45s. The text pops
+// in instantly at 0.85s, like LOCK ON. Fade 2.3–3.0s, total 3.0s.
+// Same local-items pattern as Lock On: no scene writes, per-user,
+// setInterval 50ms, hard delete at 3.2s.
+function stopShreddedFx(tokenId){
+  const cur = activeShreddedFx.get(tokenId);
+  if (!cur) return;
+  activeShreddedFx.delete(tokenId);
+  try { if (cur.timer) clearInterval(cur.timer); } catch (e){}
+  try { if (cur.kill) clearTimeout(cur.kill); } catch (e){}
+  try {
+    if (cur.ids && cur.ids.length && OBR.scene && OBR.scene.local) OBR.scene.local.deleteItems(cur.ids).catch(() => {});
+  } catch (e){}
+}
+async function playShreddedFx(tokenId){
+  stopShreddedFx(tokenId);
+  try {
+    if (!animationsEnabled()) return;
+    if (!OBR.scene || !OBR.scene.local || !OBR.scene.local.addItems) return;
+    const sdk = await getFxSdk();
+    if (!sdk) return;
+    const rb = await OBR.scene.items.getItemBounds([tokenId]);
+    const b = Array.isArray(rb) ? rb[0] : rb;
+    if (!b || !b.center || typeof b.width !== 'number' || typeof b.height !== 'number' || !b.min || !b.max) return;
+    const cx = b.center.x, cy = b.center.y;
+    const size = Math.min(b.width, b.height);
+    if (!(size > 0)) return;
+    const minY = b.min.y;
+    const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
+    // Two crossing diagonals: d1 top-left -> bottom-right, d2
+    // bottom-left -> top-right (scene y grows downward). Each slash is
+    // 1.5 token sizes long, centred on the token, offset perpendicular
+    // by -0.17/0/+0.17 of the token size.
+    const SQ = Math.SQRT1_2;
+    const dirs = [
+      { dx: SQ, dy: SQ, px: -SQ, py: SQ, t0: 0 },
+      { dx: SQ, dy: -SQ, px: SQ, py: SQ, t0: 0.45 },
+    ];
+    const L = size * 1.5, halfW = size * 0.04;
+    const items = [];
+    const roleById = new Map();
+    const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
+    for (const d of dirs){
+      for (let i = -1; i <= 1; i++){
+        const o = i * size * 0.17;
+        const ax = cx - d.dx * L / 2 + d.px * o, ay = cy - d.dy * L / 2 + d.py * o;
+        const bx = cx + d.dx * L / 2 + d.px * o, by = cy + d.dy * L / 2 + d.py * o;
+        const t0 = d.t0 + (i + 1) * 0.08;
+        // Path commands are [MOVE, x, y] / [LINE, x, y] / [CLOSE] —
+        // raw numbers (0/1/5) rather than the SDK Command enum.
+        addRole(sdk.buildPath().commands([[0, ax + d.px * halfW, ay + d.py * halfW], [1, ax - d.px * halfW, ay - d.py * halfW], [1, ax, ay], [5]]).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(1).strokeColor(SHREDDED_FX_COLOR).strokeOpacity(0).strokeWidth(0).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'slash', ax, ay, bx, by, px: d.px, py: d.py, t0 });
+      }
+    }
+    const fs = Math.max(28, Math.round(size * 0.32));
+    const tw = fs * 5.3, th = fs * 1.5;
+    addRole(sdk.buildText().plainText('SHREDDED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('LEFT').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx + size * 0.06, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
+    await OBR.scene.local.addItems(items);
+    const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
+    activeShreddedFx.set(tokenId, state);
+    const start = performance.now();
+    const easeOut = u => 1 - Math.pow(1 - u, 3);
+    const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
+    const pop = t => t < 0.85 ? 0 : fadeOut(t);
+    const setOp = (draft, o) => {
+      const st = draft.style;
+      if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
+      else if (st && typeof st === 'object'){ if (typeof st.strokeOpacity === 'number') st.strokeOpacity = o; if (typeof st.fillOpacity === 'number') st.fillOpacity = o; }
+    };
+    const tick = () => {
+      if (activeShreddedFx.get(tokenId) !== state) return;
+      const t = (performance.now() - start) / 1000;
+      if (t >= 3.0){ stopShreddedFx(tokenId); return; }
+      const fo = fadeOut(t);
+      OBR.scene.local.updateItems(items, (drafts) => {
+        for (const d of drafts){
+          const r = roleById.get(d.id);
+          if (!r) continue;
+          if (r.kind === 'slash'){
+            // The slash draws in from its entry edge: the tip advances
+            // from A to B over 0.15s; the triangle is wide at A and
+            // pointed at the moving tip.
+            const p = easeOut(Math.min(1, Math.max(0, (t - r.t0) / 0.15)));
+            const tx = r.ax + (r.bx - r.ax) * p, ty = r.ay + (r.by - r.ay) * p;
+            d.commands = [[0, r.ax + r.px * halfW, r.ay + r.py * halfW], [1, r.ax - r.px * halfW, r.ay - r.py * halfW], [1, tx, ty], [5]];
+            setOp(d, fo);
+          } else if (r.kind === 'text'){
+            if (d.text && d.text.style){ d.text.style.fillOpacity = pop(t); d.text.style.strokeOpacity = pop(t); }
+          }
+        }
+      }).catch(() => {});
+    };
+    state.timer = setInterval(tick, 50);
+    state.kill = setTimeout(() => stopShreddedFx(tokenId), 3200);
+    tick();
+  } catch (e){ log('shredded fx failed: ' + (e && e.message ? e.message : e)); }
 }
 
 OBR.onReady(async () => {
