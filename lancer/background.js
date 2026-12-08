@@ -350,8 +350,15 @@ async function playLockOnFx(tokenId){
       { sx: minX - reach, sy: cy, ex: minX, ey: cy },
       { sx: maxX + reach, sy: cy, ex: maxX, ey: cy },
     ];
+    // v555: the effect lives on the ATTACHMENT layer, not DRAWING.
+    // DRAWING sits above the map and grid but BELOW all images by
+    // design (the docs call it a marker on a physical table — tokens
+    // sit on top of it), which is why the lines and text rendered
+    // under the tokens. ATTACHMENT is the effects layer directly
+    // above CHARACTER, so the effect now draws over the tokens — and
+    // still under the fog, like the tokens themselves.
     for (const d of dirs){
-      addRole(sdk.buildLine().startPosition({ x: d.sx, y: d.sy }).endPosition({ x: d.sx, y: d.sy }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(1).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'line', sx: d.sx, sy: d.sy, ex: d.ex, ey: d.ey });
+      addRole(sdk.buildLine().startPosition({ x: d.sx, y: d.sy }).endPosition({ x: d.sx, y: d.sy }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(1).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'line', sx: d.sx, sy: d.sy, ex: d.ex, ey: d.ey });
     }
     // 4 corner brackets, 2 line segments each.
     const segs = [
@@ -365,7 +372,7 @@ async function playLockOnFx(tokenId){
       [{ x: maxX + gap, y: maxY + gap }, { x: maxX + gap, y: maxY + gap + arm }],
     ];
     for (const [a, c] of segs){
-      addRole(sdk.buildLine().startPosition({ x: a.x, y: a.y }).endPosition({ x: c.x, y: c.y }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(0).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'fade' });
+      addRole(sdk.buildLine().startPosition({ x: a.x, y: a.y }).endPosition({ x: c.x, y: c.y }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(0).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'fade' });
     }
     // Big LOCK ON above the token, right of the top line and just above
     // the top-right corner (v549). textType('PLAIN') is required — the
@@ -373,7 +380,7 @@ async function playLockOnFx(tokenId){
     // renders the default empty rich paragraph (v549).
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 4.6, th = fs * 1.5;
-    addRole(sdk.buildText().plainText('LOCK ON').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('LEFT').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(LOCKON_FX_COLOR).fillOpacity(0).strokeColor(LOCKON_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx + size * 0.06, y: minY - gap - arm - size * 0.06 - th }).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'text' });
+    addRole(sdk.buildText().plainText('LOCK ON').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('LEFT').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(LOCKON_FX_COLOR).fillOpacity(0).strokeColor(LOCKON_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx + size * 0.06, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeLockOnFx.set(tokenId, state);
