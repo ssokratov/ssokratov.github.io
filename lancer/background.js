@@ -196,13 +196,15 @@ function bridgeSoon(){
 
 // v548: Lock On animation (local items — OBR.scene.local).
 //
-// When a token newly gains a lock-on or shredded marker, draw the
-// effect on THIS player's screen only. Lock On: 4 lines converge on
-// the token from the four sides, a 4-corner frame and a big LOCK ON
-// appear above it. Shredded (v556): 3 parallel tapered claw slashes
-// rake diagonally across the token from one side, then 3 more from
-// the other side, crossing the first set, and a big SHREDDED appears
-// above it. Everything fades out after ~3.0s. Local items are
+// When a token newly gains a lock-on, shredded or exposed marker,
+// draw the effect on THIS player's screen only. Lock On: 4 lines
+// converge on the token from the four sides, a 4-corner frame and a
+// big LOCK ON appear above it. Shredded (v556): 3 parallel tapered
+// claw slashes rake diagonally across the token from one side, then 3
+// more from the other side, crossing the first set, and a big SHREDDED
+// appears above it. Exposed (v559): a shield over the token shatters
+// into 4 shards that fly apart and dissolve, and a big EXPOSED
+// appears above it. Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
 // the update loop runs at local speed.
@@ -254,12 +256,19 @@ const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const SHREDDED_FX_COLOR = '#c8d2dc';
 const SHREDDED_FX_TEXT_STROKE = '#39424e';
+// v559: Exposed animation — a shield over the token that shatters
+// into 4 shards, then a big EXPOSED above it. Flame orange #ff7a00,
+// the same colour as the Exposed status badge.
+const EXPOSED_FX_COLOR = '#ff7a00';
+const EXPOSED_FX_TEXT_STROKE = '#5c2400';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
 const bgLockOnSet = new Set(); // tokenIds with a lock-on marker, last pass
 const bgShreddedSet = new Set(); // tokenIds with a shredded marker, last pass
+const bgExposedSet = new Set(); // tokenIds with an exposed marker, last pass
 let bgMarkersSeeded = false;
 const activeLockOnFx = new Map(); // tokenId -> { ids, timer, kill }
 const activeShreddedFx = new Map(); // tokenId -> { ids, timer, kill }
+const activeExposedFx = new Map(); // tokenId -> { ids, timer, kill }
 let fxSdkPromise = null;
 
 function animationsEnabled(){
@@ -276,18 +285,20 @@ function getFxSdk(){
 }
 function watchStatusMarkers(items){
   try {
-    const nowLockOn = new Set(), nowShredded = new Set();
+    const nowLockOn = new Set(), nowShredded = new Set(), nowExposed = new Set();
     for (const it of items || []){
       if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || !it.attachedTo) continue;
       const m = it.metadata && it.metadata[LS_MARKER_NS];
       if (!m || typeof m !== 'object') continue;
       if (m.statusId === 'lock-on') nowLockOn.add(it.attachedTo);
       else if (m.statusId === 'shredded') nowShredded.add(it.attachedTo);
+      else if (m.statusId === 'exposed') nowExposed.add(it.attachedTo);
     }
     if (!bgMarkersSeeded){
       bgMarkersSeeded = true;
       for (const id of nowLockOn) bgLockOnSet.add(id);
       for (const id of nowShredded) bgShreddedSet.add(id);
+      for (const id of nowExposed) bgExposedSet.add(id);
       return;
     }
     for (const id of nowLockOn){
@@ -296,8 +307,12 @@ function watchStatusMarkers(items){
     for (const id of nowShredded){
       if (!bgShreddedSet.has(id)){ bgShreddedSet.add(id); playShreddedFx(id); }
     }
+    for (const id of nowExposed){
+      if (!bgExposedSet.has(id)){ bgExposedSet.add(id); playExposedFx(id); }
+    }
     for (const id of [...bgLockOnSet]) if (!nowLockOn.has(id)) bgLockOnSet.delete(id);
     for (const id of [...bgShreddedSet]) if (!nowShredded.has(id)) bgShreddedSet.delete(id);
+    for (const id of [...bgExposedSet]) if (!nowExposed.has(id)) bgExposedSet.delete(id);
   } catch (e){}
 }
 function stopLockOnFx(tokenId){
@@ -579,6 +594,115 @@ async function playShreddedFx(tokenId){
     state.kill = setTimeout(() => stopShreddedFx(tokenId), 3200);
     tick();
   } catch (e){ log('shredded fx failed: ' + (e && e.message ? e.message : e)); }
+}
+
+// v559: Exposed animation — a shield drawn over the token shatters
+// into 4 shards that fly apart, spin and dissolve, then a big EXPOSED
+// appears centred above the token. The shield is built out of its 4
+// shards (a pentagon: flat top, sides tapering to a bottom point), so
+// the whole shield IS the shards — the shatter just moves them apart.
+// Timing: shield fades in 0–0.3s, shatters 0.5–1.2s, EXPOSED pops in
+// at 0.9s, fade 2.3–3.0s, total 3.0s. Same local-items pattern as the
+// other effects: no scene writes, per-user, setInterval 50ms, hard
+// delete at 3.2s.
+function stopExposedFx(tokenId){
+  const cur = activeExposedFx.get(tokenId);
+  if (!cur) return;
+  activeExposedFx.delete(tokenId);
+  try { if (cur.timer) clearInterval(cur.timer); } catch (e){}
+  try { if (cur.kill) clearTimeout(cur.kill); } catch (e){}
+  try {
+    if (cur.ids && cur.ids.length && OBR.scene && OBR.scene.local) OBR.scene.local.deleteItems(cur.ids).catch(() => {});
+  } catch (e){}
+}
+async function playExposedFx(tokenId){
+  stopExposedFx(tokenId);
+  try {
+    if (!animationsEnabled()) return;
+    if (!OBR.scene || !OBR.scene.local || !OBR.scene.local.addItems) return;
+    const sdk = await getFxSdk();
+    if (!sdk) return;
+    const rb = await OBR.scene.items.getItemBounds([tokenId]);
+    const b = Array.isArray(rb) ? rb[0] : rb;
+    if (!b || !b.center || typeof b.width !== 'number' || typeof b.height !== 'number' || !b.min || !b.max) return;
+    const cx = b.center.x, cy = b.center.y;
+    const size = Math.min(b.width, b.height);
+    if (!(size > 0)) return;
+    const minY = b.min.y;
+    const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
+    // Shield pentagon, slightly larger than the token: flat top, sides
+    // tapering to a bottom point. Split by the centre lines into 4
+    // shards: top-left, top-right, bottom-left, bottom-right.
+    const W = size * 0.55, T = size * 0.55, B = size * 0.6, SW = W * 0.92;
+    const P = (x, y) => ({ x: cx + x, y: cy + y });
+    const shards = [
+      { pts: [P(-W, -T), P(0, -T), P(0, 0), P(-SW, 0)], spin: -0.6 },
+      { pts: [P(0, -T), P(W, -T), P(SW, 0), P(0, 0)], spin: 0.6 },
+      { pts: [P(-SW, 0), P(0, 0), P(0, B)], spin: 0.5 },
+      { pts: [P(0, 0), P(SW, 0), P(0, B)], spin: -0.5 },
+    ];
+    const items = [];
+    const roleById = new Map();
+    const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
+    for (const s of shards){
+      const cmds = [[0, s.pts[0].x, s.pts[0].y]];
+      for (let i = 1; i < s.pts.length; i++) cmds.push([1, s.pts[i].x, s.pts[i].y]);
+      cmds.push([5]);
+      const ccx = s.pts.reduce((a, p) => a + p.x, 0) / s.pts.length;
+      const ccy = s.pts.reduce((a, p) => a + p.y, 0) / s.pts.length;
+      const dl = Math.hypot(ccx - cx, ccy - cy) || 1;
+      addRole(sdk.buildPath().commands(cmds).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shard', pts: s.pts, ccx, ccy, dx: (ccx - cx) / dl, dy: (ccy - cy) / dl, spin: s.spin });
+    }
+    const fs = Math.max(28, Math.round(size * 0.32));
+    const tw = fs * 4.6, th = fs * 1.5;
+    addRole(sdk.buildText().plainText('EXPOSED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
+    await OBR.scene.local.addItems(items);
+    const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
+    activeExposedFx.set(tokenId, state);
+    const start = performance.now();
+    const easeOut = u => 1 - Math.pow(1 - u, 3);
+    const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
+    const pop = t => t < 0.9 ? 0 : fadeOut(t);
+    const setOp = (draft, o) => {
+      const st = draft.style;
+      if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
+      else if (st && typeof st === 'object'){ if (typeof st.strokeOpacity === 'number') st.strokeOpacity = o; if (typeof st.fillOpacity === 'number') st.fillOpacity = o; }
+    };
+    const tick = () => {
+      if (activeExposedFx.get(tokenId) !== state) return;
+      const t = (performance.now() - start) / 1000;
+      if (t >= 3.0){ stopExposedFx(tokenId); return; }
+      const appear = easeOut(Math.min(1, t / 0.3));
+      const q = easeOut(Math.min(1, Math.max(0, (t - 0.5) / 0.7)));
+      const fo = fadeOut(t);
+      OBR.scene.local.updateItems(items, (drafts) => {
+        for (const d of drafts){
+          const r = roleById.get(d.id);
+          if (!r) continue;
+          if (r.kind === 'shard'){
+            // Rotate the shard around its own centroid, then fly it
+            // outward along its direction; it dissolves as it flies.
+            const a = r.spin * q, co = Math.cos(a), si = Math.sin(a);
+            const ox = r.dx * q * size * 0.35, oy = r.dy * q * size * 0.35;
+            const cmds = [];
+            r.pts.forEach((p, i) => {
+              const rx = r.ccx + (p.x - r.ccx) * co - (p.y - r.ccy) * si + ox;
+              const ry = r.ccy + (p.x - r.ccx) * si + (p.y - r.ccy) * co + oy;
+              cmds.push([i === 0 ? 0 : 1, rx, ry]);
+            });
+            cmds.push([5]);
+            d.commands = cmds;
+            setOp(d, appear * (1 - q) * fo);
+          } else if (r.kind === 'text'){
+            if (d.text && d.text.style){ d.text.style.fillOpacity = pop(t); d.text.style.strokeOpacity = pop(t); }
+          }
+        }
+      }).catch(() => {});
+    };
+    state.timer = setInterval(tick, 50);
+    state.kill = setTimeout(() => stopExposedFx(tokenId), 3200);
+    tick();
+  } catch (e){ log('exposed fx failed: ' + (e && e.message ? e.message : e)); }
 }
 
 OBR.onReady(async () => {
