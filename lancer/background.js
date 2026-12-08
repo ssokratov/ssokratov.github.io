@@ -379,16 +379,16 @@ async function playLockOnFx(tokenId){
     activeLockOnFx.set(tokenId, state);
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
-    // v553: convergence is a bit faster (0.4s), and the two ends of each
-    // line now rotate at different speeds — the token-side tip rotates
-    // faster than the map-edge tail, so the line skews into a slight
-    // pinwheel as it turns. The tip reaches exactly 0° (12 o'clock) at
-    // convergence; the tail lags 1° behind at that moment and 7.5° by
-    // the end (3.0s). Corners + text pop in at convergence (0.4s).
+    // v554: the tail was only a touch slower than the tip (-10°/s vs
+    // -12.5°/s), so the skew stayed invisible and the lines still
+    // looked perpendicular. The tail is now much slower (-5°/s): it
+    // lags 3° at convergence and 22.5° by the end (3.0s), so the four
+    // lines form a clear pinwheel around the token (they miss the
+    // centre by ~29 units at the end for a 150-unit token).
     const LOCKON_FX_START = Math.PI / 36; // +5°
     const LOCKON_FX_CONVERGE = 0.4; // seconds to converge
     const LOCKON_FX_RATE_IN = -LOCKON_FX_START / LOCKON_FX_CONVERGE; // -12.5°/s, 0° exactly at convergence
-    const LOCKON_FX_RATE_OUT = -Math.PI / 18; // -10°/s, a touch slower than the tip
+    const LOCKON_FX_RATE_OUT = -Math.PI / 36; // -5°/s, much slower than the tip
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
     const pop = t => t < LOCKON_FX_CONVERGE ? 0 : fadeOut(t);
     const rotX = (x, y, a) => cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
