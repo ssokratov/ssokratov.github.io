@@ -320,7 +320,25 @@ async function playLockOnFx(tokenId){
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
-    // 4 converging lines: outer end fixed, inner end travels to the token edge.
+    // 4 converging lines: outer end on the map edge, inner end travels
+    // to the token edge.
+    // v552: while the line rotates, its outer end stays ON the map edge
+    // — it is the intersection of the ray from the token centre (in the
+    // line's current direction) with the map rectangle, so the end
+    // slides along the boundary ("гладит край карты"), around corners
+    // included. Returns null when there is no map or the ray cannot hit
+    // it (token outside the map); the caller then falls back to the
+    // fixed outer point.
+    const rayMapEdge = (dx, dy) => {
+      if (!mapBounds) return null;
+      let t = Infinity;
+      if (dx > 0) t = Math.min(t, (mapBounds.max.x - cx) / dx);
+      else if (dx < 0) t = Math.min(t, (mapBounds.min.x - cx) / dx);
+      if (dy > 0) t = Math.min(t, (mapBounds.max.y - cy) / dy);
+      else if (dy < 0) t = Math.min(t, (mapBounds.min.y - cy) / dy);
+      if (!isFinite(t) || t <= 0) return null;
+      return { x: cx + t * dx, y: cy + t * dy };
+    };
     const dirs = mapBounds ? [
       { sx: cx, sy: mapBounds.min.y, ex: cx, ey: minY },
       { sx: cx, sy: mapBounds.max.y, ex: cx, ey: maxY },
@@ -361,13 +379,16 @@ async function playLockOnFx(tokenId){
     activeLockOnFx.set(tokenId, state);
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
-    // v551: after converging (0.5s) the lines rotate counter-clockwise
-    // around the token centre, reaching 30° at the end (3.5s). In scene
+    // v552: the lines rotate from the very start — they begin 5°
+    // clockwise and, at the same 10°/s, reach exactly 0° (12 o'clock)
+    // at convergence (0.5s), then keep rotating to -25° at the end
+    // (3.0s — the whole animation is 0.5s shorter now). In scene
     // coordinates y grows downward, so visual counter-clockwise is a
-    // negative angle. Corners + text appear instantly at 0.5s (no
-    // fade-in); the fade-out is unchanged.
-    const LOCKON_FX_ROT = -Math.PI / 6; // -30°
-    const fadeOut = t => t < 2.8 ? 1 : Math.max(0, 1 - (t - 2.8) / 0.7);
+    // negative angle. Corners + text still appear instantly at 0.5s;
+    // the fade-out is still 0.7s, it just starts earlier (2.3s).
+    const LOCKON_FX_START = Math.PI / 36; // +5°
+    const LOCKON_FX_RATE = -Math.PI / 18; // -10° per second
+    const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
     const pop = t => t < 0.5 ? 0 : fadeOut(t);
     const rotX = (x, y, a) => cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
     const rotY = (x, y, a) => cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a);
@@ -379,18 +400,29 @@ async function playLockOnFx(tokenId){
     const tick = () => {
       if (activeLockOnFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
-      if (t >= 3.5){ stopLockOnFx(tokenId); return; }
+      if (t >= 3.0){ stopLockOnFx(tokenId); return; }
       const k = easeOut(Math.min(1, t / 0.5));
-      const ang = t <= 0.5 ? 0 : LOCKON_FX_ROT * Math.min(1, (t - 0.5) / 3);
+      const ang = LOCKON_FX_START + LOCKON_FX_RATE * t;
       const fo = pop(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'line'){
-            const ex = r.sx + (r.ex - r.sx) * k, ey = r.sy + (r.ey - r.sy) * k;
-            d.startPosition = { x: rotX(r.sx, r.sy, ang), y: rotY(r.sx, r.sy, ang) };
-            d.endPosition = { x: rotX(ex, ey, ang), y: rotY(ex, ey, ang) };
+            // v552: the inner end is the rotated token-edge point; the
+            // outer end is where the current ray meets the map edge, so
+            // it slides along the boundary while the line rotates.
+            const ex0 = rotX(r.ex, r.ey, ang), ey0 = rotY(r.ex, r.ey, ang);
+            const bdx = r.sx - cx, bdy = r.sy - cy;
+            const blen = Math.hypot(bdx, bdy) || 1;
+            const ux = bdx / blen, uy = bdy / blen;
+            const rdx = ux * Math.cos(ang) - uy * Math.sin(ang);
+            const rdy = ux * Math.sin(ang) + uy * Math.cos(ang);
+            const edge = rayMapEdge(rdx, rdy);
+            const ox = edge ? edge.x : rotX(r.sx, r.sy, ang);
+            const oy = edge ? edge.y : rotY(r.sx, r.sy, ang);
+            d.startPosition = { x: ox, y: oy };
+            d.endPosition = { x: ox + (ex0 - ox) * k, y: oy + (ey0 - oy) * k };
             setOp(d, fadeOut(t));
           } else if (r.kind === 'text'){
             // v549: a TEXT item's style lives at item.text.style, not item.style.
@@ -402,7 +434,7 @@ async function playLockOnFx(tokenId){
       }).catch(() => {});
     };
     state.timer = setInterval(tick, 50);
-    state.kill = setTimeout(() => stopLockOnFx(tokenId), 3700);
+    state.kill = setTimeout(() => stopLockOnFx(tokenId), 3200);
     tick();
   } catch (e){ log('lock-on fx failed: ' + (e && e.message ? e.message : e)); }
 }
