@@ -222,12 +222,18 @@ function bridgeSoon(){
 // default EMPTY rich paragraph on screen, so the text must be built
 // with .textType('PLAIN'); (2) the text style lives at item.text.style,
 // not item.style, so the fade wrote opacity into a field that does not
-// exist. The text role now writes d.text.style directly. Lines start at
-// the edges of the player's viewport now (the user's word — 1.8 token
-// sizes out is only the fallback when the viewport cannot be read) and
-// converge in 0.5s, all four arriving at once; the text sits right of
-// the top line, just above the top-right corner, appearing together with
-// the corners.
+// exist. The text role now writes d.text.style directly. The text sits
+// right of the top line, just above the top-right corner, appearing
+// together with the corners.
+// v550: the viewport edges were wrong on his phone — the left line
+// came from the edge, the top one from far away but not the edge, and
+// the bottom/right ones started almost at the token (so they were
+// nearly invisible). The viewport math (position + width/height) does
+// not line up with scene coordinates the way I assumed — most likely
+// getWidth/getHeight are not in scene units. Dropped entirely: the
+// lines now start at the edges of the SCENE itself (the map image
+// bounds on the MAP layer), which are unambiguous scene coordinates
+// and the same for every player regardless of zoom or pan.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
@@ -293,28 +299,33 @@ async function playLockOnFx(tokenId){
     if (!(size > 0)) return;
     const minX = b.min.x, minY = b.min.y, maxX = b.max.x, maxY = b.max.y;
     const lw = Math.max(3, size * 0.035); // line width, scales with the token
-    const reach = size * 1.8; // fallback if the viewport cannot be read
+    const reach = size * 1.8; // fallback if the scene has no map image
     const gap = size * 0.07; // corners sit this far outside the token
     const arm = size * 0.22; // corner bracket arm length
-    // v549: the lines start at the edges of the player's viewport (the
-    // visible screen edges in scene coordinates) and all four share the
+    // v550: the lines start at the edges of the SCENE (the map image
+    // bounds on the MAP layer) — unambiguous scene coordinates, the same
+    // for every player regardless of zoom or pan. All four share the
     // same 0.5s + easing, so they arrive at the token simultaneously
-    // even though the distances differ. Falls back to 1.8 token sizes
-    // out when the viewport cannot be read.
-    let vp = null;
+    // even though the distances differ. A scene with no map image falls
+    // back to 1.8 token sizes out.
+    let mapBounds = null;
     try {
-      const [pos, vw, vh] = await Promise.all([OBR.viewport.getPosition(), OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
-      if (pos && typeof pos.x === 'number' && typeof pos.y === 'number' && typeof vw === 'number' && typeof vh === 'number' && vw > 0 && vh > 0) vp = { x: pos.x, y: pos.y, w: vw, h: vh };
+      const mapItems = await OBR.scene.items.getItems((item) => item && item.layer === 'MAP' && item.type === 'IMAGE');
+      if (mapItems && mapItems.length){
+        const mb = await OBR.scene.items.getItemBounds(mapItems.map(it => it.id));
+        const m = Array.isArray(mb) ? mb[0] : mb;
+        if (m && m.min && m.max && typeof m.width === 'number' && typeof m.height === 'number' && m.width > 0 && m.height > 0) mapBounds = m;
+      }
     } catch (e){}
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
     // 4 converging lines: outer end fixed, inner end travels to the token edge.
-    const dirs = vp ? [
-      { sx: cx, sy: vp.y - vp.h / 2, ex: cx, ey: minY },
-      { sx: cx, sy: vp.y + vp.h / 2, ex: cx, ey: maxY },
-      { sx: vp.x - vp.w / 2, sy: cy, ex: minX, ey: cy },
-      { sx: vp.x + vp.w / 2, sy: cy, ex: maxX, ey: cy },
+    const dirs = mapBounds ? [
+      { sx: cx, sy: mapBounds.min.y, ex: cx, ey: minY },
+      { sx: cx, sy: mapBounds.max.y, ex: cx, ey: maxY },
+      { sx: mapBounds.min.x, sy: cy, ex: minX, ey: cy },
+      { sx: mapBounds.max.x, sy: cy, ex: maxX, ey: cy },
     ] : [
       { sx: cx, sy: minY - reach, ex: cx, ey: minY },
       { sx: cx, sy: maxY + reach, ex: cx, ey: maxY },
