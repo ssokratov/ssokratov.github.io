@@ -73,6 +73,7 @@ const LS_ROSTER_OPTIN = 'lancer-tracker/rosterOptIn';
 // defaults ON, auto-open defaults OFF.
 const LS_FULLSCREEN = 'lancer-tracker/fullScreen';
 const LS_AUTOOPEN = 'lancer-tracker/autoOpen';
+const LS_ANIMATIONS = 'lancer-tracker/animations';
 const BLANK_PILOT = 'Алёша Попович';
 // The modal id must match action.html (MODAL_ID) — the close button on the
 // Rules tab calls OBR.modal.close with it.
@@ -161,6 +162,8 @@ async function initObrSync(){
   // v513: auto-open defaults ON on phones (isPhoneDevice).
   let fullScreenOpt = true;
   let autoOpenOpt = isPhoneDevice();
+  // v548: Lock On animations — OFF by default.
+  let animationsOpt = false;
   function isBlankSheet(){
     const pilot = (S.pilot && S.pilot.name) || '';
     const mech = (S.mech && S.mech.name) || '';
@@ -178,12 +181,15 @@ async function initObrSync(){
     } catch (e){}
   }
   // v474: reflect the fullscreen / auto-open prefs in their checkboxes.
+  // v548: the animations toggle too (off by default).
   function applyOpenToggles(){
     try {
       const fs = document.getElementById('obrFullScreenToggle');
       if (fs) fs.checked = fullScreenOpt;
       const ao = document.getElementById('obrAutoOpenToggle');
       if (ao) ao.checked = autoOpenOpt;
+      const an = document.getElementById('obrAnimationsToggle');
+      if (an) an.checked = animationsOpt;
     } catch (e){}
   }
   async function setRosterOptIn(on){
@@ -1060,11 +1066,14 @@ async function initObrSync(){
   } catch (e){}
   // v474: the fullscreen / auto-open toggles in the OBR block (Rules
   // tab) — per-device prefs in localStorage, read by the popover.
+  // v548: the animations toggle — same storage, read by background.js.
   try {
     const fs = document.getElementById('obrFullScreenToggle');
     if (fs) fs.addEventListener('change', () => { fullScreenOpt = fs.checked; try { localStorage.setItem(LS_FULLSCREEN, fullScreenOpt ? '1' : '0'); } catch (e){} });
     const ao = document.getElementById('obrAutoOpenToggle');
     if (ao) ao.addEventListener('change', () => { autoOpenOpt = ao.checked; try { localStorage.setItem(LS_AUTOOPEN, autoOpenOpt ? '1' : '0'); } catch (e){} });
+    const an = document.getElementById('obrAnimationsToggle');
+    if (an) an.addEventListener('change', () => { animationsOpt = an.checked; try { localStorage.setItem(LS_ANIMATIONS, animationsOpt ? '1' : '0'); } catch (e){} });
   } catch (e){}
 
   OBR.room.onMetadataChange((metadata) => { applyRemote(metadata[myKey()]); onBindingMeta(metadata, false).catch(() => {}); });
@@ -1110,6 +1119,8 @@ async function initObrSync(){
     const v = localStorage.getItem(LS_AUTOOPEN);
     autoOpenOpt = v !== null ? v === '1' : isPhoneDevice();
   } catch (e){}
+  // v548: animations — OFF unless explicitly '1'.
+  try { animationsOpt = localStorage.getItem(LS_ANIMATIONS) === '1'; } catch (e){}
   applyOpenToggles();
   showObrBlock();
   // On open, pull the room state if it is newer than this sheet (another

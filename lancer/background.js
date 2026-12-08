@@ -95,6 +95,9 @@ async function bridgeOnce(){
     const d = meta[key];
     if (key.startsWith(PAYLOAD_PREFIX) && d && typeof d.updatedAt === 'number') lastSeenAt = Math.max(lastSeenAt, d.updatedAt);
   }
+  // v548: Lock On animation — watch for tokens that newly gained the
+  // marker (this pass already fetched the scene items).
+  watchLockOnMarkers(items);
   const updates = {};
   const statusLogs = {};
   for (const key of Object.keys(meta)){
@@ -188,6 +191,166 @@ async function bridgeOnce(){
 function bridgeSoon(){
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => { bridgeOnce().catch(() => {}); }, 300);
+}
+
+// v548: Lock On animation (local items — OBR.scene.local).
+//
+// When a token newly gains a lock-on marker, draw the effect on THIS
+// player's screen only: 4 lines converge on the token from the four
+// sides, a 4-corner frame and a big LOCK ON appear above it, everything
+// fades out after ~3.5s. Local items are temporary and visible only to
+// the current user, so there are no scene writes, no duplicates across
+// clients, no network sync — and the update loop runs at local speed.
+//
+// Trigger: the bridge pass already fetches the scene items; the watcher
+// compares the lock-on markers against the set from the last pass.
+// Markers already present when the room loads are seeded without
+// animating; a marker removed and re-applied animates again. Works no
+// matter who applied the status (tracker, the DM's extension, re-apply).
+//
+// The loop is setInterval, not requestAnimationFrame: the background
+// page may be hidden, and rAF does not fire for hidden pages, while
+// timers still run (throttled at worst). The animation is driven by
+// elapsed time, so a throttled loop only makes it choppier, never stuck;
+// a hard timeout deletes the items regardless. Bright green, greener
+// and brighter than the Lock On status teal (#0b7285).
+//
+// Per-user pref 'lancer-tracker/animations' (the checkbox in the OBR
+// block on the Rules tab), OFF by default — read fresh on every trigger,
+// so toggling it takes effect without reopening the room.
+const LOCKON_FX_COLOR = '#00ff88';
+const LOCKON_FX_TEXT_STROKE = '#063b22';
+const LS_ANIMATIONS = 'lancer-tracker/animations';
+const bgLockOnSet = new Set(); // tokenIds with a lock-on marker, last pass
+let bgLockOnSeeded = false;
+const activeLockOnFx = new Map(); // tokenId -> { ids, timer, kill }
+let fxSdkPromise = null;
+
+function animationsEnabled(){
+  try { return localStorage.getItem(LS_ANIMATIONS) === '1'; } catch (e){ return false; }
+}
+function getFxSdk(){
+  if (!fxSdkPromise){
+    fxSdkPromise = import('https://esm.sh/@owlbear-rodeo/sdk').then(
+      m => (m && m.buildLine && m.buildText ? m : null),
+      () => null
+    );
+  }
+  return fxSdkPromise;
+}
+function watchLockOnMarkers(items){
+  try {
+    const now = new Set();
+    for (const it of items || []){
+      if (!it || it.type !== 'IMAGE' || it.layer !== 'ATTACHMENT' || !it.attachedTo) continue;
+      const m = it.metadata && it.metadata[LS_MARKER_NS];
+      if (!m || typeof m !== 'object' || m.statusId !== 'lock-on') continue;
+      now.add(it.attachedTo);
+    }
+    if (!bgLockOnSeeded){
+      bgLockOnSeeded = true;
+      for (const id of now) bgLockOnSet.add(id);
+      return;
+    }
+    for (const id of now){
+      if (!bgLockOnSet.has(id)){ bgLockOnSet.add(id); playLockOnFx(id); }
+    }
+    for (const id of [...bgLockOnSet]) if (!now.has(id)) bgLockOnSet.delete(id);
+  } catch (e){}
+}
+function stopLockOnFx(tokenId){
+  const cur = activeLockOnFx.get(tokenId);
+  if (!cur) return;
+  activeLockOnFx.delete(tokenId);
+  try { if (cur.timer) clearInterval(cur.timer); } catch (e){}
+  try { if (cur.kill) clearTimeout(cur.kill); } catch (e){}
+  try {
+    if (cur.ids && cur.ids.length && OBR.scene && OBR.scene.local) OBR.scene.local.deleteItems(cur.ids).catch(() => {});
+  } catch (e){}
+}
+async function playLockOnFx(tokenId){
+  stopLockOnFx(tokenId);
+  try {
+    if (!animationsEnabled()) return;
+    if (!OBR.scene || !OBR.scene.local || !OBR.scene.local.addItems) return;
+    const sdk = await getFxSdk();
+    if (!sdk) return;
+    const rb = await OBR.scene.items.getItemBounds([tokenId]);
+    const b = Array.isArray(rb) ? rb[0] : rb;
+    if (!b || !b.center || typeof b.width !== 'number' || typeof b.height !== 'number' || !b.min || !b.max) return;
+    const cx = b.center.x, cy = b.center.y;
+    const size = Math.min(b.width, b.height);
+    if (!(size > 0)) return;
+    const minX = b.min.x, minY = b.min.y, maxX = b.max.x, maxY = b.max.y;
+    const lw = Math.max(3, size * 0.035); // line width, scales with the token
+    const reach = size * 0.55; // how far outside the token the lines start
+    const gap = size * 0.07; // corners sit this far outside the token
+    const arm = size * 0.22; // corner bracket arm length
+    const items = [];
+    const roleById = new Map();
+    const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
+    // 4 converging lines: outer end fixed, inner end travels to the token edge.
+    const dirs = [
+      { sx: cx, sy: minY - reach, ex: cx, ey: minY },
+      { sx: cx, sy: maxY + reach, ex: cx, ey: maxY },
+      { sx: minX - reach, sy: cy, ex: minX, ey: cy },
+      { sx: maxX + reach, sy: cy, ex: maxX, ey: cy },
+    ];
+    for (const d of dirs){
+      addRole(sdk.buildLine().startPosition({ x: d.sx, y: d.sy }).endPosition({ x: d.sx, y: d.sy }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(1).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'line', sx: d.sx, sy: d.sy, ex: d.ex, ey: d.ey });
+    }
+    // 4 corner brackets, 2 line segments each.
+    const segs = [
+      [{ x: minX - gap - arm, y: minY - gap }, { x: minX - gap, y: minY - gap }],
+      [{ x: minX - gap, y: minY - gap - arm }, { x: minX - gap, y: minY - gap }],
+      [{ x: maxX + gap, y: minY - gap }, { x: maxX + gap + arm, y: minY - gap }],
+      [{ x: maxX + gap, y: minY - gap - arm }, { x: maxX + gap, y: minY - gap }],
+      [{ x: minX - gap - arm, y: maxY + gap }, { x: minX - gap, y: maxY + gap }],
+      [{ x: minX - gap, y: maxY + gap }, { x: minX - gap, y: maxY + gap + arm }],
+      [{ x: maxX + gap, y: maxY + gap }, { x: maxX + gap + arm, y: maxY + gap }],
+      [{ x: maxX + gap, y: maxY + gap }, { x: maxX + gap, y: maxY + gap + arm }],
+    ];
+    for (const [a, c] of segs){
+      addRole(sdk.buildLine().startPosition({ x: a.x, y: a.y }).endPosition({ x: c.x, y: c.y }).strokeColor(LOCKON_FX_COLOR).strokeWidth(lw).strokeOpacity(0).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'fade' });
+    }
+    // Big LOCK ON above the token.
+    const fs = Math.max(28, Math.round(size * 0.32));
+    const tw = fs * 4.6, th = fs * 1.25;
+    addRole(sdk.buildText().plainText('LOCK ON').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(LOCKON_FX_COLOR).fillOpacity(0).strokeColor(LOCKON_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.08 - th }).layer('DRAWING').locked(true).disableHit(true).build(), { kind: 'fade' });
+    await OBR.scene.local.addItems(items);
+    const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
+    activeLockOnFx.set(tokenId, state);
+    const start = performance.now();
+    const easeOut = u => 1 - Math.pow(1 - u, 3);
+    const fade = t => t < 0.7 ? 0 : t < 1.0 ? (t - 0.7) / 0.3 : t < 2.8 ? 1 : Math.max(0, 1 - (t - 2.8) / 0.7);
+    const setOp = (draft, o) => {
+      const st = draft.style;
+      if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
+      else if (st && typeof st === 'object'){ if (typeof st.strokeOpacity === 'number') st.strokeOpacity = o; if (typeof st.fillOpacity === 'number') st.fillOpacity = o; }
+    };
+    const tick = () => {
+      if (activeLockOnFx.get(tokenId) !== state) return;
+      const t = (performance.now() - start) / 1000;
+      if (t >= 3.5){ stopLockOnFx(tokenId); return; }
+      const k = easeOut(Math.min(1, t / 0.7));
+      const fo = fade(t);
+      OBR.scene.local.updateItems(items, (drafts) => {
+        for (const d of drafts){
+          const r = roleById.get(d.id);
+          if (!r) continue;
+          if (r.kind === 'line'){
+            d.endPosition = { x: r.sx + (r.ex - r.sx) * k, y: r.sy + (r.ey - r.sy) * k };
+            setOp(d, t < 2.8 ? 1 : fo);
+          } else {
+            setOp(d, fo);
+          }
+        }
+      }).catch(() => {});
+    };
+    state.timer = setInterval(tick, 50);
+    state.kill = setTimeout(() => stopLockOnFx(tokenId), 3700);
+    tick();
+  } catch (e){ log('lock-on fx failed: ' + (e && e.message ? e.message : e)); }
 }
 
 OBR.onReady(async () => {
