@@ -1400,10 +1400,10 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v543</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v544</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
-<script src="./db.js?v=543"></script>
-<script src="./pilot_gear_db.js?v=543"></script>
+<script src="./db.js?v=544"></script>
+<script src="./pilot_gear_db.js?v=544"></script>
 <script>// Единый вид поиска (v25, v258 — полноэкранный вид вместо диалога): поиск вместо встроенных полей.
 // kind: weapon (ctx = индекс маунта), system, talent, trigger, license, frame.
 let searchKind = null, searchCtx = null, searchFrameAll = false, searchBrowse = false;
@@ -4686,7 +4686,8 @@ function showWeaponResults(mi, q, box){
   const shown = matches;
   box.innerHTML = shown.map(({w,i})=>{
     const d = wd(w);
-    const info = `<div class="dbinfo"><b>${esc(d.n)}</b><span>${esc([d.t, d.d, d.r].filter(x=>x).join(' · '))}</span><span class="dim">${esc([d.g, d.lab, (w.sp ? w.sp + ' SP' : '')].filter(x=>x).join(' · '))}</span></div>`;
+    const wGrants = grantsChipsHtml('weapon', w.n, 0, true);
+    const info = `<div class="dbinfo"><b>${esc(d.n)}</b><span>${esc([d.t, d.d, d.r].filter(x=>x).join(' · '))}</span><span class="dim">${esc([d.g, d.lab, (w.sp ? w.sp + ' SP' : '')].filter(x=>x).join(' · '))}</span>${wGrants ? `<div class="tags">${wGrants}</div>` : ''}</div>`;
     if (browse) return `
     <div class="dbrow">
       ${info}
@@ -5669,6 +5670,11 @@ function grantsOf(kind, key, rank){
       if (kind === 'frame' && g.frame === key) out.push({kind:'action', key:a.key});
       if (kind === 'weapon' && g.weapon === key) out.push({kind:'action', key:a.key});
       if (kind === 'coreBonus' && g.coreBonus === key) out.push({kind:'action', key:a.key});
+      if (kind === 'system' && g.ai){
+        // v544: протоколы передачи управления даются любым ИИ
+        const d = findSystem(key);
+        if (d && (d.tg||[]).some(tg=>tg[0]==='tg_ai')) out.push({kind:'action', key:a.key});
+      }
     }
   }
   if (kind === 'frame'){
@@ -5699,7 +5705,7 @@ function showRef(kind, key){
   const bodyEl = document.getElementById('refDlgBody');
   if (!dlg || !nameEl || !bodyEl) return;
   const en = lang() === 'en';
-  let name = '', body = '', hb = '';
+  let name = '', body = '', hb = '', grants = '';
   if (kind === 'action'){
     const a = [...(ACTIONS_REF.reactions || []), ...(ACTIONS_REF.protocols || []), ...(ACTIONS_REF.quick || [])].find(x=>x.key === key);
     if (!a) return;
@@ -5721,15 +5727,18 @@ function showRef(kind, key){
     const s = findSystem(key); if (!s) return;
     const d = sd(s); name = d.n;
     body = [labWithUnique(d.lab, isUniqueTags(s.tg)), d.x].filter(Boolean).join('\n\n');
+    grants = grantsChipsHtml('system', key);
   } else if (kind === 'weapon'){
     const w = findWeapon(key); if (!w) return;
     const d = wd(w); name = d.n;
     const wlab = [d.t, d.lab, isUniqueTags(w.tg) ? tagd('tg_unique').n : '', (w.sp ? w.sp + ' SP' : '')].filter(Boolean).join(' · '); // v255: SP пушки — в строке lab
     body = [wlab, [d.d, d.r].filter(Boolean).join(', '), d.x].filter(Boolean).join('\n\n');
+    grants = grantsChipsHtml('weapon', key);
   } else if (kind === 'talent'){
     const t = DB.talents.find(x=>x.n === key); if (!t) return;
     const d = td(t); name = d.n;
     body = (d.r || []).map((rn, k)=>['I', 'II', 'III'][k] + '. ' + rn + ': ' + (d.d[k] || '')).join('\n\n');
+    grants = grantsChipsHtml('talent', key, (d.r||[]).length);
   } else if (kind === 'mechanic'){
     const m = MECHANICS_REF[key]; if (!m) return;
     if (m.talent){
@@ -5741,11 +5750,15 @@ function showRef(kind, key){
   nameEl.textContent = name;
   bodyEl.innerHTML = linkTagTerms(esc(body));
   if (hb) bodyEl.innerHTML += '<p style="margin-top:10px">' + hb.trim() + '</p>';
+  // v544: «Даёт:» — в диалоге тоже, как в деталях фрейма
+  if (grants) bodyEl.innerHTML += '<p style="margin-top:10px">' + grants + '</p>';
   // v239: источник внизу карточки — только для айтемов не из корбука
   // (системы, оружие, таланты; у фреймов — своя карточка frameDetailHtml).
   const src = (kind === 'system' || kind === 'weapon' || kind === 'talent') ? itemSource(kind, key) : '';
   if (src) bodyEl.innerHTML += `<p class="hint" style="margin-top:14px">${esc(L('u264'))}: ${esc(src)}</p>`;
-  dlg.showModal();
+  // v544: диалог может быть уже открыт — тап по чипу «Даёт:» внутри него
+  // повторно вызывает showRef; showModal() на открытом диалоге бросает ошибку
+  if (!dlg.open) dlg.showModal();
   // v212: браузерное Назад закрывает диалог-референс (одна запись истории на открытие).
   bindDlgHistory();
   if (!refDlgHist){ histPush(); refDlgHist = true; }
@@ -6035,6 +6048,7 @@ function showSystemResults(q, box){
   const shown = matches;
   box.innerHTML = shown.map(({s,i})=>{
     const d = sd(s);
+    const sysGrants = grantsChipsHtml('system', s.n, 0, true);
     const key = 'sys:' + i;
     const first = (d.x||'').split('\n\n')[0].replace(/\n/g,' ');
     const needsMore = first.length > 140;
@@ -6044,7 +6058,7 @@ function showSystemResults(q, box){
     else descHtml = linkTagTerms(esc(excerpt(d.x, 140))) + ' <button class="desc-more" onclick="openSearchDesc(\'' + key + '\')">' + esc(L('desc_more')) + '</button>';
     return `
     <div class="dbrow">
-      <div class="dbinfo"><b>${esc(d.n)}</b><span>${esc([d.t, isUniqueTags(s.tg) ? tagd('tg_unique').n : '', (s.p||0) + ' SP', d.lab].filter(x=>x).join(' · '))}</span>${(s.tg && noUnique(s.tg).length) ? `<div class="tags">${tagChips(noUnique(s.tg))}</div>` : ''}<span class="dim" style="white-space:pre-line">${descHtml}</span></div>
+      <div class="dbinfo"><b>${esc(d.n)}</b><span>${esc([d.t, isUniqueTags(s.tg) ? tagd('tg_unique').n : '', (s.p||0) + ' SP', d.lab].filter(x=>x).join(' · '))}</span>${(s.tg && noUnique(s.tg).length) ? `<div class="tags">${tagChips(noUnique(s.tg))}</div>` : ''}${sysGrants ? `<div class="tags">${sysGrants}</div>` : ''}<span class="dim" style="white-space:pre-line">${descHtml}</span></div>
       ${browse ? '' : `<button class="btn search-add" style="flex:0 0 auto" onclick="addSystemByIndex(${i});closeSearchDlg()">＋</button>`}
     </div>`;
   }).join('') + (matches.length === 0 ? `<div class="dbmore">${L('not_found')}</div>` : '');
@@ -6410,6 +6424,7 @@ function showTalentResults(q, box){
   const shown = matches;
   box.innerHTML = shown.map(({ t, i })=>{
     const d = td(t);
+    const tGrants = grantsChipsHtml('talent', t.n, (d.r||[]).length, true);
     const key = 'tal:' + i;
     // v228: в поиске видны ВСЕ ранги; у рангов с кубиком вместо текста чип
     // на своём месте (тап — полные правила). Отдельный чип над описанием
@@ -6426,7 +6441,7 @@ function showTalentResults(q, box){
     else if (fullText) descHtml = esc(excerpt(fullText, 140)) + ' <button class="desc-more" onclick="openSearchDesc(\'' + key + '\')">' + esc(L('desc_more')) + '</button>';
     return `
     <div class="dbrow">
-      <div class="dbinfo"><b>${esc(d.n)}</b><span class="dim">${esc(d.t)}</span>${descHtml ? `<br><span class="dim" style="white-space:pre-line">${descHtml}</span>` : ''}</div>
+      <div class="dbinfo"><b>${esc(d.n)}</b><span class="dim">${esc(d.t)}</span>${tGrants ? `<div class="tags">${tGrants}</div>` : ''}${descHtml ? `<br><span class="dim" style="white-space:pre-line">${descHtml}</span>` : ''}</div>
       <button class="btn search-add" style="flex:0 0 auto" onclick="addTalentByIndex(${i});closeSearchDlg()">＋</button>
     </div>`;
   }).join('') + (matches.length === 0 ? `<div class="dbmore">${L('not_found')}</div>` : '');
@@ -7589,6 +7604,6 @@ document.querySelectorAll('.res[data-bar]').forEach(card => {
   renderBar();
 });
 </script>
-<script type="module" src="obr-sync.js?v=543"></script>
+<script type="module" src="obr-sync.js?v=544"></script>
 </body>
 </html>
