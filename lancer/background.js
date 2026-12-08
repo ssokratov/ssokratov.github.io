@@ -485,6 +485,8 @@ async function playLockOnFx(tokenId){
 // v557: the 3 slashes in a set draw together now (no 0.08s stagger);
 // the first set starts at the top-right corner, the second at the
 // top-left; colour is bright steel gray #c8d2dc.
+// v558: the SHREDDED text is centred above the token (textAlign
+// CENTER, box centred on cx) instead of sitting top-right like LOCK ON.
 function stopShreddedFx(tokenId){
   const cur = activeShreddedFx.get(tokenId);
   if (!cur) return;
@@ -537,7 +539,7 @@ async function playShreddedFx(tokenId){
     }
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 5.3, th = fs * 1.5;
-    addRole(sdk.buildText().plainText('SHREDDED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('LEFT').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx + size * 0.06, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
+    addRole(sdk.buildText().plainText('SHREDDED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeShreddedFx.set(tokenId, state);
