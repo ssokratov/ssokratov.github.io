@@ -1400,10 +1400,10 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v546</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v547</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
-<script src="./db.js?v=546"></script>
-<script src="./pilot_gear_db.js?v=546"></script>
+<script src="./db.js?v=547"></script>
+<script src="./pilot_gear_db.js?v=547"></script>
 <script>// Единый вид поиска (v25, v258 — полноэкранный вид вместо диалога): поиск вместо встроенных полей.
 // kind: weapon (ctx = индекс маунта), system, talent, trigger, license, frame.
 let searchKind = null, searchCtx = null, searchFrameAll = false, searchBrowse = false;
@@ -1833,7 +1833,10 @@ function toggleLang(){ setLang(lang()==='ru' ? 'en' : 'ru'); }
 
 // __DB_END__
 const KEY = 'lancer-tracker-v1';
-const STATUSES = ['Danger Zone','Down and Out','Engaged','Exposed','Hidden','Invisible','Prone','Shut Down','Immobilized','Impaired','Jammed','Lock On','Shredded','Slowed','Stunned','Burn'];
+// v547: order is the Lancer Statuses catalog order (Lock On first — the
+// most frequent status, drawn at the top of the token), then the
+// tracker-only statuses (Danger Zone, Down and Out, Burn) at the end.
+const STATUSES = ['Lock On','Impaired','Shredded','Prone','Engaged','Exposed','Hidden','Invisible','Immobilized','Jammed','Slowed','Stunned','Shut Down','Danger Zone','Down and Out','Burn'];
 // Статусы: имя -> {ru, d_ru, d_en, c}. Danger Zone — авто (термометр), в референс и теги не попадает.
 const STATUS_INFO = {
   'Danger Zone': { ru:"Опасная зона", d_ru:"Нагрев на половине Heat Cap и выше. Сам по себе эффекта нет, но активирует атаки, таланты и эффекты. Мех заметно светится и дымится.", d_en:"Heat at half Heat Cap or more. No effect by itself, but it enables attacks, talents and effects. The mech visibly glows and smokes.", c:'#ff6b6b' },
@@ -6474,7 +6477,8 @@ function statusDesc(name){
 function renderStatusTags(){
   const box = document.getElementById('statusTags');
   if (!box) return;
-  const active = (S.statuses || []).filter(s => s !== 'Danger Zone' && STATUS_INFO[s]);
+  // v547: active tags in the catalog order, not the order they were applied.
+  const active = (S.statuses || []).filter(s => s !== 'Danger Zone' && STATUS_INFO[s]).sort((a, b) => STATUSES.indexOf(a) - STATUSES.indexOf(b));
   box.innerHTML = active.map(s => {
     const info = STATUS_INFO[s];
     return `<span class="status-tag" style="--sc:${info.c}" onclick="showStatus('${s}')">${esc(s)}<button class="status-x" onclick="event.stopPropagation();removeStatus('${s}')" aria-label="Убрать статус">×</button></span>`; // v121: тег — только английское имя (короче); двуязычное имя и описание — в справочнике и в диалоге
@@ -7604,6 +7608,6 @@ document.querySelectorAll('.res[data-bar]').forEach(card => {
   renderBar();
 });
 </script>
-<script type="module" src="obr-sync.js?v=546"></script>
+<script type="module" src="obr-sync.js?v=547"></script>
 </body>
 </html>

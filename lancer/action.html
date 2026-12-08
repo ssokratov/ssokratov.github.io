@@ -188,8 +188,11 @@
   status has no icon. v510: the tag is a circle (24px) — with the
   icon it used to stretch into an oval. v514: the badges NEVER
   expand — not even on a selected card. The full name lives in the
-  custom tooltip now, not in the badge. */
-  .badge-ico { width:12px; height:12px; }
+  custom tooltip now, not in the badge. v547: the glyph fills the
+  badge (18px) — like the Lancer Statuses disc, where the glyph is
+  ~75% of the disc; at 12px ours was ~50% and read much worse at the
+  same badge size. */
+  .badge-ico { width:18px; height:18px; }
   /* v514: custom status tooltip — a fixed card that appears fast
   (~100ms on hover, instantly on tap), bigger and formatted: the
   English name in brackets in the status color, the Russian name,
@@ -202,8 +205,9 @@
   #badgeTip[hidden] { display:none; }
   #badgeTip .tip-title { font-size:15px; font-weight:700; line-height:1.3; }
   /* v523: the status glyph inside the tooltip title — bare, no
-  circle border like the badge, sized to the title text. */
-  #badgeTip .badge-ico { width:18px; height:18px; vertical-align:-4px; }
+  circle border like the badge, sized to the title text. v547: the
+  size comes from the base .badge-ico rule now (18px). */
+  #badgeTip .badge-ico { vertical-align:-4px; }
   #badgeTip .tip-desc { font-size:14px; line-height:1.4; color:#c8d0d8; margin-top:4px; }
   .empty { color:#9aa7b5; text-align:center; padding:16px 0; }
 </style>
@@ -773,8 +777,22 @@ const STATUS_GLYPH = {
 // v505: Danger Zone is NOT drawn in the roster at all — the heat
 // value shimmers with the Danger Zone colors instead when heat is
 // half of capacity or more. (v504 drew it first; superseded.)
+// v547: badge order — the Lancer Statuses catalog order
+// (github.com/ruslan-sh/owlbear-lancer-statuses, src/catalog.ts):
+// Lock On first — the most frequent status, drawn at the top of the
+// token (their planMarkerPositions starts at -90° and fans out) —
+// then Impaired, Shredded, ... Shut Down. Our statuses with no
+// marker in that extension (Down and Out, Burn) go last; Danger
+// Zone is not drawn in the roster at all (v505).
+const STATUS_ORDER = ['Lock On','Impaired','Shredded','Prone','Engaged','Exposed','Hidden','Invisible','Immobilized','Jammed','Slowed','Stunned','Shut Down','Down and Out','Burn'];
+function statusOrderIdx(s){
+  const i = STATUS_ORDER.indexOf(s);
+  return i === -1 ? STATUS_ORDER.length : i;
+}
 function statusBadgesFor(list){
-  const filtered = list.filter(s => s !== 'Danger Zone');
+  // v547: badges in the catalog order, not the order the statuses
+  // were applied (or the markers were collected).
+  const filtered = list.filter(s => s !== 'Danger Zone').sort((a, b) => statusOrderIdx(a) - statusOrderIdx(b));
   if (!filtered.length) return '';
   return filtered.map(s => {
     // v466: the badge shows the same glyph as the map marker, but
