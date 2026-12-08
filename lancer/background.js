@@ -198,7 +198,7 @@ function bridgeSoon(){
 // When a token newly gains a lock-on marker, draw the effect on THIS
 // player's screen only: 4 lines converge on the token from the four
 // sides, a 4-corner frame and a big LOCK ON appear above it, everything
-// fades out after ~3.5s. Local items are temporary and visible only to
+// fades out after ~3.0s. Local items are temporary and visible only to
 // the current user, so there are no scene writes, no duplicates across
 // clients, no network sync — and the update loop runs at local speed.
 //
@@ -379,17 +379,18 @@ async function playLockOnFx(tokenId){
     activeLockOnFx.set(tokenId, state);
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
-    // v552: the lines rotate from the very start — they begin 5°
-    // clockwise and, at the same 10°/s, reach exactly 0° (12 o'clock)
-    // at convergence (0.5s), then keep rotating to -25° at the end
-    // (3.0s — the whole animation is 0.5s shorter now). In scene
-    // coordinates y grows downward, so visual counter-clockwise is a
-    // negative angle. Corners + text still appear instantly at 0.5s;
-    // the fade-out is still 0.7s, it just starts earlier (2.3s).
+    // v553: convergence is a bit faster (0.4s), and the two ends of each
+    // line now rotate at different speeds — the token-side tip rotates
+    // faster than the map-edge tail, so the line skews into a slight
+    // pinwheel as it turns. The tip reaches exactly 0° (12 o'clock) at
+    // convergence; the tail lags 1° behind at that moment and 7.5° by
+    // the end (3.0s). Corners + text pop in at convergence (0.4s).
     const LOCKON_FX_START = Math.PI / 36; // +5°
-    const LOCKON_FX_RATE = -Math.PI / 18; // -10° per second
+    const LOCKON_FX_CONVERGE = 0.4; // seconds to converge
+    const LOCKON_FX_RATE_IN = -LOCKON_FX_START / LOCKON_FX_CONVERGE; // -12.5°/s, 0° exactly at convergence
+    const LOCKON_FX_RATE_OUT = -Math.PI / 18; // -10°/s, a touch slower than the tip
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
-    const pop = t => t < 0.5 ? 0 : fadeOut(t);
+    const pop = t => t < LOCKON_FX_CONVERGE ? 0 : fadeOut(t);
     const rotX = (x, y, a) => cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
     const rotY = (x, y, a) => cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a);
     const setOp = (draft, o) => {
@@ -401,26 +402,27 @@ async function playLockOnFx(tokenId){
       if (activeLockOnFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopLockOnFx(tokenId); return; }
-      const k = easeOut(Math.min(1, t / 0.5));
-      const ang = LOCKON_FX_START + LOCKON_FX_RATE * t;
+      const k = easeOut(Math.min(1, t / LOCKON_FX_CONVERGE));
+      const angIn = LOCKON_FX_START + LOCKON_FX_RATE_IN * t;
+      const angOut = LOCKON_FX_START + LOCKON_FX_RATE_OUT * t;
       const fo = pop(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'line'){
-            // v552: the inner end is the rotated token-edge point; the
-            // outer end is where the current ray meets the map edge, so
-            // it slides along the boundary while the line rotates.
-            const ex0 = rotX(r.ex, r.ey, ang), ey0 = rotY(r.ex, r.ey, ang);
+            // v553: the inner end is the token-edge point rotated by the
+            // faster tip angle; the outer end is where the slower tail
+            // ray meets the map edge.
+            const ex0 = rotX(r.ex, r.ey, angIn), ey0 = rotY(r.ex, r.ey, angIn);
             const bdx = r.sx - cx, bdy = r.sy - cy;
             const blen = Math.hypot(bdx, bdy) || 1;
             const ux = bdx / blen, uy = bdy / blen;
-            const rdx = ux * Math.cos(ang) - uy * Math.sin(ang);
-            const rdy = ux * Math.sin(ang) + uy * Math.cos(ang);
+            const rdx = ux * Math.cos(angOut) - uy * Math.sin(angOut);
+            const rdy = ux * Math.sin(angOut) + uy * Math.cos(angOut);
             const edge = rayMapEdge(rdx, rdy);
-            const ox = edge ? edge.x : rotX(r.sx, r.sy, ang);
-            const oy = edge ? edge.y : rotY(r.sx, r.sy, ang);
+            const ox = edge ? edge.x : rotX(r.sx, r.sy, angOut);
+            const oy = edge ? edge.y : rotY(r.sx, r.sy, angOut);
             d.startPosition = { x: ox, y: oy };
             d.endPosition = { x: ox + (ex0 - ox) * k, y: oy + (ey0 - oy) * k };
             setOp(d, fadeOut(t));
