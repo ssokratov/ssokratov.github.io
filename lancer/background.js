@@ -243,14 +243,17 @@ function bridgeSoon(){
 // wide at the entry, pointed at the exit) in two crossing sets of 3,
 // drawn in with a 0.08s stagger, 0.15s per slash; the second set
 // starts at 0.45s; SHREDDED pops in at 0.85s; fade 2.3–3.0s, total
-// 3.0s. Red #ff453a (the tracker's Shredded badge is purple #862e9c,
-// but red reads as claw gashes). Same trigger pattern as Lock On —
-// the watcher tracks both statuses and fires each effect when its
-// marker newly appears.
+// 3.0s. Same trigger pattern as Lock On — the watcher tracks both
+// statuses and fires each effect when its marker newly appears.
+// v557: Shredded is bright steel gray #c8d2dc now (was red #ff453a),
+// the same colour as the Shredded status badge; the 3 slashes in a
+// set draw together (no stagger); the first set starts at the
+// top-right corner, the second at the top-left. Lock On's badge is
+// bright green #00ff88, matching its animation (was teal #0b7285).
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
-const SHREDDED_FX_COLOR = '#ff453a';
-const SHREDDED_FX_TEXT_STROKE = '#5c0a08';
+const SHREDDED_FX_COLOR = '#c8d2dc';
+const SHREDDED_FX_TEXT_STROKE = '#39424e';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
 const bgLockOnSet = new Set(); // tokenIds with a lock-on marker, last pass
 const bgShreddedSet = new Set(); // tokenIds with a shredded marker, last pass
@@ -474,11 +477,14 @@ async function playLockOnFx(tokenId){
 // v556: Shredded animation — 6 tapered claw slashes in two crossing
 // sets of 3, then a big SHREDDED above the token. Each slash is a Path
 // triangle: wide at the entry edge, pointed at the exit — it draws in
-// from the entry to the exit in 0.15s, staggered 0.08s within a set;
-// the second set (the other diagonal) starts at 0.45s. The text pops
-// in instantly at 0.85s, like LOCK ON. Fade 2.3–3.0s, total 3.0s.
-// Same local-items pattern as Lock On: no scene writes, per-user,
-// setInterval 50ms, hard delete at 3.2s.
+// from the entry to the exit in 0.15s; the second set (the other
+// diagonal) starts at 0.45s. The text pops in instantly at 0.85s,
+// like LOCK ON. Fade 2.3–3.0s, total 3.0s. Same local-items pattern
+// as Lock On: no scene writes, per-user, setInterval 50ms, hard
+// delete at 3.2s.
+// v557: the 3 slashes in a set draw together now (no 0.08s stagger);
+// the first set starts at the top-right corner, the second at the
+// top-left; colour is bright steel gray #c8d2dc.
 function stopShreddedFx(tokenId){
   const cur = activeShreddedFx.get(tokenId);
   if (!cur) return;
@@ -504,14 +510,15 @@ async function playShreddedFx(tokenId){
     if (!(size > 0)) return;
     const minY = b.min.y;
     const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
-    // Two crossing diagonals: d1 top-left -> bottom-right, d2
-    // bottom-left -> top-right (scene y grows downward). Each slash is
+    // Two crossing diagonals (v557): d1 top-right -> bottom-left, d2
+    // top-left -> bottom-right (scene y grows downward). Each slash is
     // 1.5 token sizes long, centred on the token, offset perpendicular
-    // by -0.17/0/+0.17 of the token size.
+    // by -0.17/0/+0.17 of the token size. All three slashes in a set
+    // draw together.
     const SQ = Math.SQRT1_2;
     const dirs = [
-      { dx: SQ, dy: SQ, px: -SQ, py: SQ, t0: 0 },
-      { dx: SQ, dy: -SQ, px: SQ, py: SQ, t0: 0.45 },
+      { dx: -SQ, dy: SQ, px: -SQ, py: -SQ, t0: 0 },
+      { dx: SQ, dy: SQ, px: -SQ, py: SQ, t0: 0.45 },
     ];
     const L = size * 1.5, halfW = size * 0.04;
     const items = [];
@@ -522,7 +529,7 @@ async function playShreddedFx(tokenId){
         const o = i * size * 0.17;
         const ax = cx - d.dx * L / 2 + d.px * o, ay = cy - d.dy * L / 2 + d.py * o;
         const bx = cx + d.dx * L / 2 + d.px * o, by = cy + d.dy * L / 2 + d.py * o;
-        const t0 = d.t0 + (i + 1) * 0.08;
+        const t0 = d.t0; // v557: the 3 slashes in a set draw together
         // Path commands are [MOVE, x, y] / [LINE, x, y] / [CLOSE] —
         // raw numbers (0/1/5) rather than the SDK Command enum.
         addRole(sdk.buildPath().commands([[0, ax + d.px * halfW, ay + d.py * halfW], [1, ax - d.px * halfW, ay - d.py * halfW], [1, ax, ay], [5]]).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(1).strokeColor(SHREDDED_FX_COLOR).strokeOpacity(0).strokeWidth(0).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'slash', ax, ay, bx, by, px: d.px, py: d.py, t0 });
@@ -579,6 +586,17 @@ OBR.onReady(async () => {
     await bridgeOnce(); // the token may already be ahead of the room
     // A slow scene load may leave the first pass with no items yet.
     setTimeout(() => { bridgeOnce().catch(() => {}); }, 5000);
+    // v557: poll the marker watcher — the scene onChange path can miss
+    // a marker application (animations were seen firing only when the
+    // roster popover was open, i.e. only when something else triggered
+    // a bridge pass), so re-run the watcher every 2s on a light
+    // filtered read. The watcher is idempotent: it only fires for
+    // markers that newly appeared since the last pass.
+    setInterval(() => {
+      try {
+        OBR.scene.items.getItems((item) => item && item.type === 'IMAGE' && item.layer === 'ATTACHMENT').then((items) => { watchStatusMarkers(items); }).catch(() => {});
+      } catch (e){}
+    }, 2000);
     log('background bridge running, writer ' + myWriter);
   } catch (e){ log('failed to start'); }
 });

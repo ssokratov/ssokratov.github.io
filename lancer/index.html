@@ -1401,10 +1401,10 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v556</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v557</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
-<script src="./db.js?v=556"></script>
-<script src="./pilot_gear_db.js?v=556"></script>
+<script src="./db.js?v=557"></script>
+<script src="./pilot_gear_db.js?v=557"></script>
 <script>// Единый вид поиска (v25, v258 — полноэкранный вид вместо диалога): поиск вместо встроенных полей.
 // kind: weapon (ctx = индекс маунта), system, talent, trigger, license, frame.
 let searchKind = null, searchCtx = null, searchFrameAll = false, searchBrowse = false;
@@ -1851,8 +1851,8 @@ const STATUS_INFO = {
   'Immobilized': { ru:"Обездвижен", d_ru:"Нельзя двигаться добровольно; вынужденные перемещения (отброс, перетаскивание) работают.", d_en:"Cannot make any voluntary movements; involuntary movements (knockback, dragging) still work.", c:'#1971c2' },
   'Impaired': { ru:"Ослаблен", d_ru:"+1 Difficulty ко всем атакам, спасброскам и проверкам навыков.", d_en:"+1 Difficulty on all attacks, saves and skill checks.", c:'#f08c00' },
   'Jammed': { ru:"Заглушен", d_ru:"Нельзя пользоваться связью; нельзя атаковать (кроме Improvised Attack, Grapple и Ram); нельзя брать реакции и пользоваться тех-действиями (и союзные тех-действия на тебя не действуют).", d_en:"Can\'t use comms; can\'t attack (except IMPROVISED ATTACK, GRAPPLE and RAM); can\'t take reactions or use or benefit from tech actions.", c:'#c2255c' },
-  'Lock On': { ru:"Захват цели", d_ru:"Враг может потратить твой Lock On и получить +1 Accuracy на следующую атаку по тебе (снимается после разрешения атаки). Нужен некоторым талантам и системам.", d_en:"A hostile character can consume your LOCK ON for +1 Accuracy on their next attack against you (removed after the attack resolves). Required by some talents and systems.", c:'#0b7285' },
-  'Shredded': { ru:"Разорван", d_ru:"Цель не получает пользы от брони и сопротивления.", d_en:"You don\'t benefit from ARMOR or RESISTANCE.", c:'#862e9c' },
+  'Lock On': { ru:"Захват цели", d_ru:"Враг может потратить твой Lock On и получить +1 Accuracy на следующую атаку по тебе (снимается после разрешения атаки). Нужен некоторым талантам и системам.", d_en:"A hostile character can consume your LOCK ON for +1 Accuracy on their next attack against you (removed after the attack resolves). Required by some talents and systems.", c:'#00ff88' },
+  'Shredded': { ru:"Разорван", d_ru:"Цель не получает пользы от брони и сопротивления.", d_en:"You don\'t benefit from ARMOR or RESISTANCE.", c:'#c8d2dc' },
   'Slowed': { ru:"Замедлен", d_ru:"Единственное доступное движение — стандартное движение на своём ходу. Нельзя Boost и пользоваться особыми перемещениями от талантов, систем и оружия.", d_en:"The only movement you can make is your standard move, on your own turn. You can\'t BOOST or make special moves from talents, systems or weapons.", c:'#5c940d' },
   'Stunned': { ru:"Оглушён", d_ru:"Мех не может перегружаться, двигаться и совершать любые действия — включая свободные и реакции. Пилот может Mount, Dismount и Eject. У оглушённого меха Evasion максимум 5, он автоматически проваливает проверки и спасброски Hull и Agility.", d_en:"Mechs can\'t OVERCHARGE, move, or take any actions — including free actions and reactions. Pilots can still MOUNT, DISMOUNT or EJECT. STUNNED mechs have max 5 EVASION and automatically fail all HULL and AGILITY checks and saves.", c:'#3b5bdb' },
   'Burn': { ru:"Горение", d_ru:"Тип урона: игнорирует броню. В конце хода цель делает проверку Engineering (сложность 10): провал — получает урон Burn снова, успех — весь Burn снят. Урон от нескольких источников складывается.", d_en:"Burn damage ignores ARMOR. At the end of your turn, make an ENGINEERING check (difficulty 10): on a failure you take the marked burn damage again; on a success all burn is cleared. Burn from multiple sources adds up.", c:'#d9480f' },
@@ -7609,6 +7609,6 @@ document.querySelectorAll('.res[data-bar]').forEach(card => {
   renderBar();
 });
 </script>
-<script type="module" src="obr-sync.js?v=556"></script>
+<script type="module" src="obr-sync.js?v=557"></script>
 </body>
 </html>
