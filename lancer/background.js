@@ -569,12 +569,21 @@ async function playLockOnFx(tokenId){
 // is thick and near-black, so it unmistakably reads as the 1st
 // hit's mark — in v567 it faded in slowly and thin, and the user
 // only noticed it at the 2nd hit, right before the break.
+// v571: NO crack item anymore — the user saw it render sometimes
+// in front of the shield and sometimes behind it, and asked why
+// draw it at all: at the 1st hit (0.75s) the shield REALLY splits
+// into its two halves, offset apart by a real gap, and the gap IS
+// the crack (the token shows through it). The whole shield is
+// hard-deleted at the split (0.75s, not at the break), the halves
+// appear with the gap and inherit the impact, the gap widens
+// slightly until the 2nd hit, and at 1.35s the halves fall as
+// before. The bolt constant is gone entirely.
 // v564: the whole shield stayed visible after the break in v563 —
 // hiding it by opacity alone did not work (the same unexplained
-// opacity failure as the v561 Exposed shield). At the break the
-// shield and the crack are now HARD-DELETED via deleteItems and
-// dropped from the update list, like the v562 Exposed fix; the
-// opacity hide is kept as a belt-and-braces.
+// opacity failure as the v561 Exposed shield). At the split the
+// shield is now HARD-DELETED via deleteItems and dropped from the
+// update list, like the v562 Exposed fix; the opacity hide is kept
+// as a belt-and-braces.
 function stopShreddedFx(tokenId){
   const cur = activeShreddedFx.get(tokenId);
   if (!cur) return;
@@ -613,7 +622,7 @@ async function playShreddedFx(tokenId){
     // v565: the 4 stages must be distinct — the shield sits alone
     // first, then the 1st hit, then the 2nd hit, then the fall.
     // 1st set at 0.6s (after the shield has sat for 0.3s), 2nd set
-    // at 1.2s (after the cracked shield has sat for 0.35s).
+    // at 1.2s (after the split shield has sat for 0.35s).
     const dirs = [
       { dx: -SQ, dy: SQ, px: -SQ, py: -SQ, t0: 0.6 },
       { dx: SQ, dy: SQ, px: -SQ, py: SQ, t0: 1.2 },
@@ -645,12 +654,9 @@ async function playShreddedFx(tokenId){
     ];
     // The crack's centreline, as on the icon: a zigzag from near the
     // top peak down to the bottom point. The shield breaks along it.
+    // v571: there is no visible crack item anymore — the two halves
+    // split along this line and the GAP between them is the crack.
     const CRACK = [P(-0.07, -0.65), P(0.14, -0.34), P(-0.14, -0.07), P(0.17, 0.21), P(-0.07, 0.48), P(0, 0.69)];
-    // The visible crack, as on the icon: a FILLED lightning bolt
-    // (a tapered zigzag band) that widens toward the top — not a
-    // parallel-sided stroked line. Taken from the icon's own crack
-    // path (shredded.svg).
-    const CRACK_BOLT = [P(-0.24, -0.72), P(-0.03, -0.38), P(-0.28, -0.10), P(0.07, 0.17), P(-0.10, 0.45), P(0.24, 0.17), P(0.03, -0.10), P(0.28, -0.38), P(0.10, -0.65)];
     // The two halves the shield breaks into, split along the crack's
     // centreline. Each half is a command list (the curved side is a
     // cubic, the crack is straight lines).
@@ -678,21 +684,17 @@ async function playShreddedFx(tokenId){
       }
       return { x: sx / n, y: sy / n };
     };
-    const pathCmds = pts => {
-      const cmds = [[0, pts[0].x, pts[0].y]];
-      for (let i = 1; i < pts.length; i++) cmds.push([1, pts[i].x, pts[i].y]);
-      cmds.push([5]);
-      return cmds;
-    };
-    // The shield first (bottom), the crack above it, the halves above
-    // that (invisible until the break), then the slashes.
-    // v564: keep their ids — at the break they are hard-deleted, not
-    // just hidden by opacity (in v563 they stayed visible after it).
+    // v571: pathCmds is gone with the crack — nothing in this
+    // function builds a path from a point list anymore.
+    // The shield first (bottom), the halves above it (invisible
+    // until the split at 0.75s), then the slashes.
+    // v564: keep its id — at the split it is hard-deleted, not just
+    // hidden by opacity (in v563 it stayed visible after the break).
+    // v571: there is no crack item at all — the split halves ARE the
+    // crack, the gap between them.
     const shieldItem = sdk.buildPath().commands(shieldCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
-    const crackItem = sdk.buildPath().commands(pathCmds(CRACK_BOLT)).fillRule('nonzero').fillColor('#1a2027').fillOpacity(0).strokeColor('#1a2027').strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
-    const shieldCrackIds = [shieldItem.id, crackItem.id];
+    const shieldOnlyIds = [shieldItem.id];
     addRole(shieldItem, { kind: 'shield' });
-    addRole(crackItem, { kind: 'crack' });
     for (const h of [{ cmds: halfLCmds(), side: -1 }, { cmds: halfRCmds(), side: 1 }]){
       const cc = cmdsCentroid(h.cmds);
       addRole(sdk.buildPath().commands(h.cmds).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: h.side < 0 ? 'halfL' : 'halfR', cmds: h.cmds, ccx: cc.x, ccy: cc.y, side: h.side });
@@ -719,7 +721,7 @@ async function playShreddedFx(tokenId){
     }
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeShreddedFx.set(tokenId, state);
-    let shieldCrackRemoved = false; // v564: the shield+crack are deleted at the break, not just hidden
+    let shieldRemoved = false; // v564/v571: the shield is deleted at the split (0.75s), not just hidden
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
@@ -729,18 +731,14 @@ async function playShreddedFx(tokenId){
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
       else if (st && typeof st === 'object'){ if (typeof st.strokeOpacity === 'number') st.strokeOpacity = o; if (typeof st.fillOpacity === 'number') st.fillOpacity = o; }
     };
-    // Stroke-only opacity (the crack must keep fillOpacity 0).
-    const setStrokeOp = (draft, o) => {
-      const st = draft.style;
-      if (Array.isArray(st)){ for (const s of st){ if (s && typeof s.strokeOpacity === 'number') s.strokeOpacity = o; } }
-      else if (st && typeof st === 'object' && typeof st.strokeOpacity === 'number') st.strokeOpacity = o;
-    };
+    // v571: setStrokeOp is gone with the crack (it was stroke-only
+    // for the old stroked crack line; the filled bolt used setOp).
     // v567: impact — on each hit the shield swells briefly and
     // jolts in the direction of the slash, so the claws are visibly
     // breaking it. Hit 1 peaks at 0.75s (when the 1st set lands and
-    // the crack appears), hit 2 peaks at 1.35s (when the 2nd set
-    // lands and the shield breaks). The halves inherit the impact
-    // at the break, so the swap is seamless, and it decays as they fall.
+    // the shield splits), hit 2 peaks at 1.35s (when the 2nd set
+    // lands and the halves fall). The halves inherit the impact
+    // at the split, so the swap is seamless, and it decays as they fall.
     const pulse = (t, t0, dur) => { const u = (t - t0) / dur; if (u <= 0 || u >= 1) return 0; return Math.sin(Math.PI * u); };
     const xformPt = (p, s, jx, jy) => ({ x: cx + (p.x - cx) * s + jx, y: cy + (p.y - cy) * s + jy });
     // Transform a command list by the impact (scale around the token
@@ -768,20 +766,20 @@ async function playShreddedFx(tokenId){
       if (activeShreddedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopShreddedFx(tokenId); return; }
-      if (t >= 1.35 && !shieldCrackRemoved){
-        shieldCrackRemoved = true;
-        // v564: hard-delete the whole shield and the crack at the
-        // break. Hiding them by opacity alone left them visible
-        // after the break in v563 — deletion does not depend on the
-        // opacity path at all. Drop them from the update list too,
-        // so later ticks don't touch deleted items.
-        OBR.scene.local.deleteItems(shieldCrackIds).catch(() => {});
-        for (let i = items.length - 1; i >= 0; i--) if (shieldCrackIds.includes(items[i].id)) items.splice(i, 1);
-        for (const id of shieldCrackIds) roleById.delete(id);
+      if (t >= 0.75 && !shieldRemoved){
+        shieldRemoved = true;
+        // v564/v571: hard-delete the whole shield at the SPLIT
+        // (0.75s), when the two halves take its place. Hiding it
+        // by opacity alone left it visible after the break in
+        // v563 — deletion does not depend on the opacity path at
+        // all. Drop it from the update list too, so later ticks
+        // don't touch a deleted item.
+        OBR.scene.local.deleteItems(shieldOnlyIds).catch(() => {});
+        for (let i = items.length - 1; i >= 0; i--) if (shieldOnlyIds.includes(items[i].id)) items.splice(i, 1);
+        for (const id of shieldOnlyIds) roleById.delete(id);
       }
       const fo = fadeOut(t);
       const appear = easeOut(Math.min(1, t / 0.3));
-      const crackOp = t < 0.75 ? 0 : t < 1.35 ? 1 : 0; // v568: the crack pops in instantly at the 1st hit (no slow fade) — it must read as the 1st hit's mark, not the 2nd's
       // The impact: a +7% swell and a jolt in the slash direction
       // (down-left on hit 1, down-right on hit 2), peaking when the
       // slashes land.
@@ -794,26 +792,30 @@ async function playShreddedFx(tokenId){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'shield'){
-            // The icon's shield, whole until the 2nd hit breaks it;
-            // it swells and jolts with each hit.
+            // The icon's shield, whole until the 1st hit splits it
+            // at 0.75s; it swells and jolts with each hit.
             d.commands = xformCmds(shieldCmds(), sc, jx, jy, 0, cx, cy, 0, 0);
-            setOp(d, appear * (t < 1.35 ? 1 : 0));
-          } else if (r.kind === 'crack'){
-            // The lightning-bolt crack pops in on the 1st hit, gone
-            // at the break; it rides the shield's impact.
-            d.commands = pathCmds(CRACK_BOLT.map(p => xformPt(p, sc, jx, jy)));
-            setOp(d, crackOp);
+            setOp(d, appear * (t < 0.75 ? 1 : 0));
           } else if (r.kind === 'halfL' || r.kind === 'halfR'){
-            // Invisible until the break; then the two halves fall down
-            // (accelerating), drift apart, tip outward a little, and fade.
+            // v571: invisible until the SPLIT at 0.75s (the 1st hit).
+            // From 0.75s the two halves ARE the shield, offset apart
+            // by a real gap — the gap is the crack, the token shows
+            // through it — and the gap widens slightly until the
+            // 2nd hit. At 1.35s the halves fall down (accelerating),
+            // drift apart, tip outward a little, and fade.
             const u = Math.min(1, Math.max(0, (t - 1.35) / 0.75));
             const fall = u * u, ang = r.side * 0.15 * u;
-            const ox = r.side * 0.12 * size * u, oy = 0.5 * size * fall;
-            // The halves inherit the shield's impact at the break
+            // The split gap: half of it per side, from 0.03 token
+            // sizes at the split to 0.05 by the 2nd hit (ease-out),
+            // so the whole gap is 0.06–0.10 token sizes.
+            const splitU = t < 0.75 ? 0 : easeOut(Math.min(1, (t - 0.75) / 0.6));
+            const splitOff = (0.03 + 0.02 * splitU) * size;
+            const ox = r.side * splitOff + r.side * 0.12 * size * u, oy = 0.5 * size * fall;
+            // The halves inherit the shield's impact at the split
             // (so the swap is seamless); it decays as they fall.
             const iccx = cx + (r.ccx - cx) * sc + jx, iccy = cy + (r.ccy - cy) * sc + jy;
             d.commands = xformCmds(r.cmds, sc, jx, jy, ang, iccx, iccy, ox, oy);
-            setOp(d, (t < 1.35 ? 0 : (1 - u)) * fo);
+            setOp(d, (t < 0.75 ? 0 : (1 - u)) * fo);
           } else if (r.kind === 'slash'){
             // The slash draws in from its entry edge: the tip advances
             // from A to B over 0.15s; the triangle is wide at A and
