@@ -208,6 +208,8 @@ function bridgeSoon(){
 // token — and a big EXPOSED appears above it.
 // v565: the rays are a pinwheel, as in the icon — they meet the
 // centre at an angle (inner wedge edges skewed -45°), not radially.
+// v566: the rotation is an iris — the outer ends stay put, only
+// the inner ends rotate, clockwise (+30°), as the aperture opens.
 // Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
@@ -746,6 +748,10 @@ async function playShreddedFx(tokenId){
 // v565: the rays are a pinwheel, as in the icon — each ray meets
 // the centre at an angle (the inner edge of every wedge is skewed
 // -45° against its outer edge), not straight into it.
+// v566: the rotation is an iris now, not a rigid spin — the outer
+// ends stay put and only the inner ends rotate, clockwise (+30°),
+// while the aperture opens. The old whole-disc rotation (-30°
+// counter-clockwise) is gone.
 // v559–v562: the old design was a heater shield that shattered into
 // shards (v559 4 equal shards, v560 5 irregular, v561 two hits with
 // 8 shards and burnt orange, v562 hard-delete at the shatter).
@@ -795,11 +801,15 @@ async function playExposedFx(tokenId){
     // does not run straight into it. The inner edge of each wedge
     // is rotated by SKEW (-45°) against its outer edge, so the
     // cracks are slanted and tangent-ish to the aperture.
+    // v566: the outer ends stay put — only the inner ends rotate
+    // (clockwise, innerRot), like an iris: the blades are pinned
+    // at the outer rim and their inner ends swing as the aperture
+    // opens. The old whole-disc rotation (rot = -30°) is gone.
     const SKEW = -Math.PI / 4;
-    const wedgePts = (i, rad, ang) => {
-      const a0 = i * Math.PI / 4 + GAP + ang, a1 = (i + 1) * Math.PI / 4 - GAP + ang;
+    const wedgePts = (i, rad, innerRot) => {
+      const a0 = i * Math.PI / 4 + GAP, a1 = (i + 1) * Math.PI / 4 - GAP;
       const pts = [];
-      for (let s = 0; s <= 3; s++){ const a = a0 + SKEW + (a1 - a0) * s / 3; pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) }); }
+      for (let s = 0; s <= 3; s++){ const a = a0 + SKEW + innerRot + (a1 - a0) * s / 3; pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) }); }
       for (let s = 3; s >= 0; s--){ const a = a0 + (a1 - a0) * s / 3; pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }); }
       return pts;
     };
@@ -853,10 +863,10 @@ async function playExposedFx(tokenId){
       if (t >= 3.0){ stopExposedFx(tokenId); return; }
       const appear = easeOut(Math.min(1, t / 0.3));
       const crackOp = t < 0.4 ? 0 : Math.min(1, (t - 0.4) / 0.2);
-      // The rays rotate counter-clockwise and the aperture opens over
-      // 0.6–1.8s, exposing the token.
+      // The inner ends rotate clockwise and the aperture opens over
+      // 0.6–1.8s, exposing the token; the outer ends stay put.
       const open = easeOut(Math.min(1, Math.max(0, (t - 0.6) / 1.2)));
-      const rot = -Math.PI / 6 * open; // -30°, counter-clockwise on screen (y grows down)
+      const innerRot = Math.PI / 6 * open; // +30°, clockwise (y grows down, so a growing angle turns clockwise)
       const ap = size * (0.08 + (0.45 - 0.08) * open);
       const fo = fadeOut(t);
       OBR.scene.local.updateItems(items, (drafts) => {
@@ -864,7 +874,7 @@ async function playExposedFx(tokenId){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'wedge'){
-            d.commands = pathCmds(wedgePts(r.i, ap, rot));
+            d.commands = pathCmds(wedgePts(r.i, ap, innerRot));
             setFillOp(d, appear * fo);
             setStrokeOp(d, crackOp * fo);
           } else if (r.kind === 'text'){
