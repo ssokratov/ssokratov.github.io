@@ -578,6 +578,13 @@ async function playLockOnFx(tokenId){
 // appear with the gap and inherit the impact, the gap widens
 // slightly until the 2nd hit, and at 1.35s the halves fall as
 // before. The bolt constant is gone entirely.
+// v573: the fall is longer and farther now (1.45s, 1.2 token sizes
+// down) and the halves are hard-deleted when it ends — in v571
+// they stopped at 0.5 sizes after 0.75s and sat frozen at the
+// bottom while fading, so they must keep falling the whole time
+// until they disappear. The SHREDDED and EXPOSED texts sit lower
+// now, just above the token — the 0.22 arm that matched LOCK ON's
+// height is gone.
 // v564: the whole shield stayed visible after the break in v563 —
 // hiding it by opacity alone did not work (the same unexplained
 // opacity failure as the v561 Exposed shield). At the split the
@@ -612,7 +619,7 @@ async function playShreddedFx(tokenId){
     const size = Math.min(b.width, b.height);
     if (!(size > 0)) return;
     const minY = b.min.y;
-    const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
+    const gap = size * 0.07; // v573: the text sits lower now, just above the token (the 0.22 arm that matched LOCK ON is gone)
     // Two crossing diagonals (v557): d1 top-right -> bottom-left, d2
     // top-left -> bottom-right (scene y grows downward). Each slash is
     // 1.5 token sizes long, centred on the token, offset perpendicular
@@ -699,6 +706,9 @@ async function playShreddedFx(tokenId){
       const cc = cmdsCentroid(h.cmds);
       addRole(sdk.buildPath().commands(h.cmds).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: h.side < 0 ? 'halfL' : 'halfR', cmds: h.cmds, ccx: cc.x, ccy: cc.y, side: h.side });
     }
+    // v573: keep the halves' ids — when the fall ends they are
+    // hard-deleted, so they never sit frozen at the bottom.
+    const halfIds = items.filter(it => { const r = roleById.get(it.id); return r && (r.kind === 'halfL' || r.kind === 'halfR'); }).map(it => it.id);
     for (const d of dirs){
       for (let i = -1; i <= 1; i++){
         const o = i * size * 0.17;
@@ -712,7 +722,7 @@ async function playShreddedFx(tokenId){
     }
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 5.3, th = fs * 1.5;
-    addRole(sdk.buildText().plainText('SHREDDED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
+    addRole(sdk.buildText().plainText('SHREDDED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
     if (activeShreddedFx.get(tokenId) !== pending){
       // Superseded while setting up — delete our items, don't leave an orphan.
@@ -722,6 +732,7 @@ async function playShreddedFx(tokenId){
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeShreddedFx.set(tokenId, state);
     let shieldRemoved = false; // v564/v571: the shield is deleted at the split (0.75s), not just hidden
+    let halvesRemoved = false; // v573: the halves are deleted when the fall ends (2.8s), not just faded
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
@@ -778,6 +789,16 @@ async function playShreddedFx(tokenId){
         for (let i = items.length - 1; i >= 0; i--) if (shieldOnlyIds.includes(items[i].id)) items.splice(i, 1);
         for (const id of shieldOnlyIds) roleById.delete(id);
       }
+      if (t >= 2.8 && !halvesRemoved){
+        halvesRemoved = true;
+        // v573: hard-delete the halves when the fall ends (2.8s).
+        // They are already faded out by then, so the deletion is
+        // invisible — and it guarantees they never sit frozen at
+        // the bottom while the opacity fade lags (v571).
+        OBR.scene.local.deleteItems(halfIds).catch(() => {});
+        for (let i = items.length - 1; i >= 0; i--) if (halfIds.includes(items[i].id)) items.splice(i, 1);
+        for (const id of halfIds) roleById.delete(id);
+      }
       const fo = fadeOut(t);
       const appear = easeOut(Math.min(1, t / 0.3));
       // The impact: a +7% swell and a jolt in the slash direction
@@ -803,14 +824,20 @@ async function playShreddedFx(tokenId){
             // through it — and the gap widens slightly until the
             // 2nd hit. At 1.35s the halves fall down (accelerating),
             // drift apart, tip outward a little, and fade.
-            const u = Math.min(1, Math.max(0, (t - 1.35) / 0.75));
+            // v573: the fall is longer and farther now (1.45s, 1.2
+            // token sizes down) and the halves are hard-deleted
+            // when it ends — in v571 they stopped at 0.5 sizes
+            // after 0.75s and sat frozen at the bottom while
+            // fading, so they must keep falling the whole time
+            // until they disappear.
+            const u = Math.min(1, Math.max(0, (t - 1.35) / 1.45));
             const fall = u * u, ang = r.side * 0.15 * u;
             // The split gap: half of it per side, from 0.03 token
             // sizes at the split to 0.05 by the 2nd hit (ease-out),
             // so the whole gap is 0.06–0.10 token sizes.
             const splitU = t < 0.75 ? 0 : easeOut(Math.min(1, (t - 0.75) / 0.6));
             const splitOff = (0.03 + 0.02 * splitU) * size;
-            const ox = r.side * splitOff + r.side * 0.12 * size * u, oy = 0.5 * size * fall;
+            const ox = r.side * splitOff + r.side * 0.12 * size * u, oy = 1.2 * size * fall;
             // The halves inherit the shield's impact at the split
             // (so the swap is seamless); it decays as they fall.
             const iccx = cx + (r.ccx - cx) * sc + jx, iccy = cy + (r.ccy - cy) * sc + jy;
@@ -907,7 +934,7 @@ async function playExposedFx(tokenId){
     const size = Math.min(b.width, b.height);
     if (!(size > 0)) return;
     const minY = b.min.y;
-    const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
+    const gap = size * 0.07; // v573: the text sits lower now, just above the token (the 0.22 arm that matched LOCK ON is gone)
     // The effect: 8 yellow triangular sectors around a transparent
     // centre hole (the diaphragm), as in the icon. The sectors have
     // NO outline (v572) — they are separated only by thin slits
@@ -954,7 +981,7 @@ async function playExposedFx(tokenId){
     }
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 4.6, th = fs * 1.5;
-    addRole(sdk.buildText().plainText('EXPOSED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
+    addRole(sdk.buildText().plainText('EXPOSED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
     if (activeExposedFx.get(tokenId) !== pending){
       // Superseded while setting up — delete our items, don't leave an orphan.
