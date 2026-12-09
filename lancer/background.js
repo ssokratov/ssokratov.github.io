@@ -206,6 +206,8 @@ function bridgeSoon(){
 // token, cut into 8 triangular wedges by sun-ray cracks (as in the
 // icon); the rays rotate and the centre aperture opens, exposing the
 // token — and a big EXPOSED appears above it.
+// v565: the rays are a pinwheel, as in the icon — they meet the
+// centre at an angle (inner wedge edges skewed -45°), not radially.
 // Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
@@ -258,6 +260,9 @@ function bridgeSoon(){
 // (the icon's own shape) fades in; on the 1st hit a zigzag crack
 // appears in it, on the 2nd hit (0.45s) it breaks in half along the
 // crack and the two halves fall down and fade by 1.2s.
+// v565: the 4 stages are distinct now — shield sits alone until
+// 0.6s, 1st hit at 0.6s (crack 0.75s), 2nd hit at 1.2s, break and
+// fall at 1.35s.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const SHREDDED_FX_COLOR = '#c8d2dc';
@@ -526,6 +531,13 @@ async function playLockOnFx(tokenId){
 // icon; on the 2nd hit (0.45s) the shield breaks in half along the
 // crack and the two halves fall down, drift apart, tip outward and
 // fade away by 1.2s. The text pops at 0.45s with the break.
+// v565: the 4 stages are now distinct, with the shield sitting
+// alone between them — shield fades in 0–0.3s and sits until 0.6s,
+// 1st hit at 0.6s (slashes 0.6–0.75s, crack 0.75–0.85s), cracked
+// shield sits until 1.2s, 2nd hit at 1.2s (slashes 1.2–1.35s),
+// break at 1.35s (shield+crack hard-deleted, halves fall 1.35–
+// 2.1s, text pops at 1.35s). In v563/v564 the shield and the 1st
+// hit overlapped, so the first three stages blurred together.
 // v564: the whole shield stayed visible after the break in v563 —
 // hiding it by opacity alone did not work (the same unexplained
 // opacity failure as the v561 Exposed shield). At the break the
@@ -567,9 +579,13 @@ async function playShreddedFx(tokenId){
     // by -0.17/0/+0.17 of the token size. All three slashes in a set
     // draw together.
     const SQ = Math.SQRT1_2;
+    // v565: the 4 stages must be distinct — the shield sits alone
+    // first, then the 1st hit, then the 2nd hit, then the fall.
+    // 1st set at 0.6s (after the shield has sat for 0.3s), 2nd set
+    // at 1.2s (after the cracked shield has sat for 0.35s).
     const dirs = [
-      { dx: -SQ, dy: SQ, px: -SQ, py: -SQ, t0: 0 },
-      { dx: SQ, dy: SQ, px: -SQ, py: SQ, t0: 0.45 },
+      { dx: -SQ, dy: SQ, px: -SQ, py: -SQ, t0: 0.6 },
+      { dx: SQ, dy: SQ, px: -SQ, py: SQ, t0: 1.2 },
     ];
     const L = size * 1.5, halfW = size * 0.04;
     const items = [];
@@ -640,7 +656,7 @@ async function playShreddedFx(tokenId){
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
-    const pop = t => t < 0.45 ? 0 : fadeOut(t); // v562: the text appears with the 2nd slash set, not after it
+    const pop = t => t < 1.35 ? 0 : fadeOut(t); // v565: the text appears with the break (1.35s), not with the 2nd set
     const setOp = (draft, o) => {
       const st = draft.style;
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
@@ -656,7 +672,7 @@ async function playShreddedFx(tokenId){
       if (activeShreddedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopShreddedFx(tokenId); return; }
-      if (t >= 0.45 && !shieldCrackRemoved){
+      if (t >= 1.35 && !shieldCrackRemoved){
         shieldCrackRemoved = true;
         // v564: hard-delete the whole shield and the crack at the
         // break. Hiding them by opacity alone left them visible
@@ -669,21 +685,21 @@ async function playShreddedFx(tokenId){
       }
       const fo = fadeOut(t);
       const appear = easeOut(Math.min(1, t / 0.3));
-      const crackOp = t < 0.15 ? 0 : t < 0.45 ? Math.min(1, (t - 0.15) / 0.1) : 0;
+      const crackOp = t < 0.75 ? 0 : t < 1.35 ? Math.min(1, (t - 0.75) / 0.1) : 0;
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'shield'){
             // The icon's shield, whole until the 2nd hit breaks it.
-            setOp(d, appear * (t < 0.45 ? 1 : 0));
+            setOp(d, appear * (t < 1.35 ? 1 : 0));
           } else if (r.kind === 'crack'){
             // The zigzag crack appears on the 1st hit, gone at the break.
             setStrokeOp(d, crackOp);
           } else if (r.kind === 'halfL' || r.kind === 'halfR'){
             // Invisible until the break; then the two halves fall down
             // (accelerating), drift apart, tip outward a little, and fade.
-            const u = Math.min(1, Math.max(0, (t - 0.45) / 0.75));
+            const u = Math.min(1, Math.max(0, (t - 1.35) / 0.75));
             const fall = u * u, ang = r.side * 0.15 * u;
             const co = Math.cos(ang), si = Math.sin(ang);
             const ox = r.side * 0.12 * size * u, oy = 0.5 * size * fall;
@@ -695,7 +711,7 @@ async function playShreddedFx(tokenId){
             });
             cmds.push([5]);
             d.commands = cmds;
-            setOp(d, (t < 0.45 ? 0 : (1 - u)) * fo);
+            setOp(d, (t < 1.35 ? 0 : (1 - u)) * fo);
           } else if (r.kind === 'slash'){
             // The slash draws in from its entry edge: the tip advances
             // from A to B over 0.15s; the triangle is wide at A and
@@ -727,6 +743,9 @@ async function playShreddedFx(tokenId){
 // yellow #ffd43b now. Fade 2.3–3.0s, total 3.0s. Same local-items
 // pattern as the other effects: no scene writes, per-user,
 // setInterval 50ms, hard delete at 3.2s.
+// v565: the rays are a pinwheel, as in the icon — each ray meets
+// the centre at an angle (the inner edge of every wedge is skewed
+// -45° against its outer edge), not straight into it.
 // v559–v562: the old design was a heater shield that shattered into
 // shards (v559 4 equal shards, v560 5 irregular, v561 two hits with
 // 8 shards and burnt orange, v562 hard-delete at the shatter).
@@ -771,10 +790,16 @@ async function playExposedFx(tokenId){
     // inner radius is the aperture: a small transparent hole in the
     // centre (the diaphragm) through which the token shows.
     const R = size * 0.55, GAP = Math.PI / 180 * 1.5;
+    // v565: the rays meet the centre AT AN ANGLE, as in the icon —
+    // each ray's line is offset from the centre (a pinwheel), it
+    // does not run straight into it. The inner edge of each wedge
+    // is rotated by SKEW (-45°) against its outer edge, so the
+    // cracks are slanted and tangent-ish to the aperture.
+    const SKEW = -Math.PI / 4;
     const wedgePts = (i, rad, ang) => {
       const a0 = i * Math.PI / 4 + GAP + ang, a1 = (i + 1) * Math.PI / 4 - GAP + ang;
       const pts = [];
-      for (let s = 0; s <= 3; s++){ const a = a0 + (a1 - a0) * s / 3; pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) }); }
+      for (let s = 0; s <= 3; s++){ const a = a0 + SKEW + (a1 - a0) * s / 3; pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) }); }
       for (let s = 3; s >= 0; s--){ const a = a0 + (a1 - a0) * s / 3; pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }); }
       return pts;
     };
