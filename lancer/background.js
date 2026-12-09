@@ -246,7 +246,7 @@ function bridgeSoon(){
 // v556: Shredded animation — 6 tapered claw slashes (Path triangles,
 // wide at the entry, pointed at the exit) in two crossing sets of 3,
 // drawn in with a 0.08s stagger, 0.15s per slash; the second set
-// starts at 0.45s; SHREDDED pops in at 0.85s; fade 2.3–3.0s, total
+// starts at 0.45s; SHREDDED pops in at 0.45s with the 2nd set (v562); fade 2.3–3.0s, total
 // 3.0s. Same trigger pattern as Lock On — the watcher tracks both
 // statuses and fires each effect when its marker newly appears.
 // v557: Shredded is bright steel gray #c8d2dc now (was red #ff453a),
@@ -507,7 +507,7 @@ async function playLockOnFx(tokenId){
 // sets of 3, then a big SHREDDED above the token. Each slash is a Path
 // triangle: wide at the entry edge, pointed at the exit — it draws in
 // from the entry to the exit in 0.15s; the second set (the other
-// diagonal) starts at 0.45s. The text pops in instantly at 0.85s,
+// diagonal) starts at 0.45s. The text pops in instantly at 0.45s with the 2nd set (v562),
 // like LOCK ON. Fade 2.3–3.0s, total 3.0s. Same local-items pattern
 // as Lock On: no scene writes, per-user, setInterval 50ms, hard
 // delete at 3.2s.
@@ -584,7 +584,7 @@ async function playShreddedFx(tokenId){
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
-    const pop = t => t < 0.85 ? 0 : fadeOut(t);
+    const pop = t => t < 0.45 ? 0 : fadeOut(t); // v562: the text appears with the 2nd slash set, not after it
     const setOp = (draft, o) => {
       const st = draft.style;
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
@@ -721,8 +721,13 @@ async function playExposedFx(tokenId){
       return cmds;
     };
     // The whole shield first (bottom), cracks above it, shards above that.
-    addRole(sdk.buildPath().commands(pathCmds(V)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shield' });
-    addRole(sdk.buildPath().commands(crackCmds(1)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'cracks' });
+    // v562: keep their ids — at the shatter they are hard-deleted, not
+    // just hidden by opacity (in v561 they stayed visible after the break).
+    const shieldItem = sdk.buildPath().commands(pathCmds(V)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const cracksItem = sdk.buildPath().commands(crackCmds(1)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const shieldIds = [shieldItem.id, cracksItem.id];
+    addRole(shieldItem, { kind: 'shield' });
+    addRole(cracksItem, { kind: 'cracks' });
     for (const s of shards){
       const ccx = s.pts.reduce((a, p) => a + p.x, 0) / s.pts.length;
       const ccy = s.pts.reduce((a, p) => a + p.y, 0) / s.pts.length;
@@ -740,6 +745,7 @@ async function playExposedFx(tokenId){
     }
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeExposedFx.set(tokenId, state);
+    let shieldRemoved = false; // v562: the shield+cracks are deleted at the shatter, not just hidden
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
@@ -767,6 +773,17 @@ async function playExposedFx(tokenId){
       const q = easeOut(Math.min(1, Math.max(0, (t - 1.0) / 1.0)));
       const fo = fadeOut(t);
       const crackOp = t < 0.5 ? 0 : t < 1.0 ? Math.min(1, (t - 0.5) / 0.1) : 0;
+      if (t >= 1.0 && !shieldRemoved){
+        shieldRemoved = true;
+        // v562: hard-delete the whole shield and the cracks at the
+        // shatter. Hiding them by opacity alone left them visible
+        // after the break in v561 — deletion does not depend on the
+        // opacity path at all. Drop them from the update list too,
+        // so later ticks don't touch deleted items.
+        OBR.scene.local.deleteItems(shieldIds).catch(() => {});
+        for (let i = items.length - 1; i >= 0; i--) if (shieldIds.includes(items[i].id)) items.splice(i, 1);
+        for (const id of shieldIds) roleById.delete(id);
+      }
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
