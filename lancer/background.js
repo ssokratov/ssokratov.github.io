@@ -526,6 +526,12 @@ async function playLockOnFx(tokenId){
 // icon; on the 2nd hit (0.45s) the shield breaks in half along the
 // crack and the two halves fall down, drift apart, tip outward and
 // fade away by 1.2s. The text pops at 0.45s with the break.
+// v564: the whole shield stayed visible after the break in v563 —
+// hiding it by opacity alone did not work (the same unexplained
+// opacity failure as the v561 Exposed shield). At the break the
+// shield and the crack are now HARD-DELETED via deleteItems and
+// dropped from the update list, like the v562 Exposed fix; the
+// opacity hide is kept as a belt-and-braces.
 function stopShreddedFx(tokenId){
   const cur = activeShreddedFx.get(tokenId);
   if (!cur) return;
@@ -596,8 +602,13 @@ async function playShreddedFx(tokenId){
     };
     // The shield first (bottom), the crack above it, the halves above
     // that (invisible until the break), then the slashes.
-    addRole(sdk.buildPath().commands(pathCmds(SH)).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shield' });
-    addRole(sdk.buildPath().commands(crackCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'crack' });
+    // v564: keep their ids — at the break they are hard-deleted, not
+    // just hidden by opacity (in v563 they stayed visible after it).
+    const shieldItem = sdk.buildPath().commands(pathCmds(SH)).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const crackItem = sdk.buildPath().commands(crackCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const shieldCrackIds = [shieldItem.id, crackItem.id];
+    addRole(shieldItem, { kind: 'shield' });
+    addRole(crackItem, { kind: 'crack' });
     for (const h of [{ pts: halfL, side: -1 }, { pts: halfR, side: 1 }]){
       const ccx = h.pts.reduce((a, p) => a + p.x, 0) / h.pts.length;
       const ccy = h.pts.reduce((a, p) => a + p.y, 0) / h.pts.length;
@@ -625,6 +636,7 @@ async function playShreddedFx(tokenId){
     }
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeShreddedFx.set(tokenId, state);
+    let shieldCrackRemoved = false; // v564: the shield+crack are deleted at the break, not just hidden
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
@@ -644,6 +656,17 @@ async function playShreddedFx(tokenId){
       if (activeShreddedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopShreddedFx(tokenId); return; }
+      if (t >= 0.45 && !shieldCrackRemoved){
+        shieldCrackRemoved = true;
+        // v564: hard-delete the whole shield and the crack at the
+        // break. Hiding them by opacity alone left them visible
+        // after the break in v563 — deletion does not depend on the
+        // opacity path at all. Drop them from the update list too,
+        // so later ticks don't touch deleted items.
+        OBR.scene.local.deleteItems(shieldCrackIds).catch(() => {});
+        for (let i = items.length - 1; i >= 0; i--) if (shieldCrackIds.includes(items[i].id)) items.splice(i, 1);
+        for (const id of shieldCrackIds) roleById.delete(id);
+      }
       const fo = fadeOut(t);
       const appear = easeOut(Math.min(1, t / 0.3));
       const crackOp = t < 0.15 ? 0 : t < 0.45 ? Math.min(1, (t - 0.15) / 0.1) : 0;
@@ -709,6 +732,20 @@ async function playShreddedFx(tokenId){
 // 8 shards and burnt orange, v562 hard-delete at the shatter).
 // Superseded: the user wants the animations to bring the existing
 // icons to life, not invent new shapes.
+// v564: stopExposedFx was lost in the v563 rewrite (the splice that
+// replaced playExposedFx swallowed it, and the smoke test never
+// checked for it) — playExposedFx crashed with ReferenceError on
+// every Exposed. It is defined again, mirroring stopShreddedFx.
+function stopExposedFx(tokenId){
+  const cur = activeExposedFx.get(tokenId);
+  if (!cur) return;
+  activeExposedFx.delete(tokenId);
+  try { if (cur.timer) clearInterval(cur.timer); } catch (e){}
+  try { if (cur.kill) clearTimeout(cur.kill); } catch (e){}
+  try {
+    if (cur.ids && cur.ids.length && OBR.scene && OBR.scene.local) OBR.scene.local.deleteItems(cur.ids).catch(() => {});
+  } catch (e){}
+}
 async function playExposedFx(tokenId){
   stopExposedFx(tokenId);
   // v561: register a pending state BEFORE the async setup (see the
