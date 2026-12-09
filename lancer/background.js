@@ -265,6 +265,9 @@ function bridgeSoon(){
 // v565: the 4 stages are distinct now — shield sits alone until
 // 0.6s, 1st hit at 0.6s (crack 0.75s), 2nd hit at 1.2s, break and
 // fall at 1.35s.
+// v567: each hit has a visible impact — the shield swells +7% and
+// jolts in the slash direction (down-left on hit 1, down-right on
+// hit 2), peaking when the slashes land.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const SHREDDED_FX_COLOR = '#c8d2dc';
@@ -540,6 +543,11 @@ async function playLockOnFx(tokenId){
 // break at 1.35s (shield+crack hard-deleted, halves fall 1.35–
 // 2.1s, text pops at 1.35s). In v563/v564 the shield and the 1st
 // hit overlapped, so the first three stages blurred together.
+// v567: each hit has a visible IMPACT — the shield swells briefly
+// (+7%) and jolts in the direction of the slash (down-left on the
+// 1st hit, down-right on the 2nd), peaking when the slashes land,
+// so the claws are visibly breaking it. The halves inherit the
+// impact at the break, so the swap is seamless.
 // v564: the whole shield stayed visible after the break in v563 —
 // hiding it by opacity alone did not work (the same unexplained
 // opacity failure as the v561 Exposed shield). At the break the
@@ -670,6 +678,14 @@ async function playShreddedFx(tokenId){
       if (Array.isArray(st)){ for (const s of st){ if (s && typeof s.strokeOpacity === 'number') s.strokeOpacity = o; } }
       else if (st && typeof st === 'object' && typeof st.strokeOpacity === 'number') st.strokeOpacity = o;
     };
+    // v567: impact — on each hit the shield swells briefly and
+    // jolts in the direction of the slash, so the claws are visibly
+    // breaking it. Hit 1 peaks at 0.75s (when the 1st set lands and
+    // the crack appears), hit 2 peaks at 1.35s (when the 2nd set
+    // lands and the shield breaks). The halves inherit the impact
+    // at the break, so the swap is seamless, and it decays as they fall.
+    const pulse = (t, t0, dur) => { const u = (t - t0) / dur; if (u <= 0 || u >= 1) return 0; return Math.sin(Math.PI * u); };
+    const xformPt = (p, s, jx, jy) => ({ x: cx + (p.x - cx) * s + jx, y: cy + (p.y - cy) * s + jy });
     const tick = () => {
       if (activeShreddedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
@@ -688,15 +704,28 @@ async function playShreddedFx(tokenId){
       const fo = fadeOut(t);
       const appear = easeOut(Math.min(1, t / 0.3));
       const crackOp = t < 0.75 ? 0 : t < 1.35 ? Math.min(1, (t - 0.75) / 0.1) : 0;
+      // The impact: a +7% swell and a jolt in the slash direction
+      // (down-left on hit 1, down-right on hit 2), peaking when the
+      // slashes land.
+      const sc = 1 + 0.07 * pulse(t, 0.6, 0.3) + 0.07 * pulse(t, 1.2, 0.3);
+      const jolt = 0.05 * size;
+      const jx = jolt * (-SQ * pulse(t, 0.6, 0.3) + SQ * pulse(t, 1.2, 0.3));
+      const jy = jolt * (SQ * pulse(t, 0.6, 0.3) + SQ * pulse(t, 1.2, 0.3));
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'shield'){
-            // The icon's shield, whole until the 2nd hit breaks it.
+            // The icon's shield, whole until the 2nd hit breaks it;
+            // it swells and jolts with each hit.
+            d.commands = pathCmds(SH.map(p => xformPt(p, sc, jx, jy)));
             setOp(d, appear * (t < 1.35 ? 1 : 0));
           } else if (r.kind === 'crack'){
-            // The zigzag crack appears on the 1st hit, gone at the break.
+            // The zigzag crack appears on the 1st hit, gone at the break;
+            // it rides the shield's impact.
+            const cmds = [];
+            CRACK.forEach((p, j) => { const q = xformPt(p, sc, jx, jy); cmds.push([j === 0 ? 0 : 1, q.x, q.y]); });
+            d.commands = cmds;
             setStrokeOp(d, crackOp);
           } else if (r.kind === 'halfL' || r.kind === 'halfR'){
             // Invisible until the break; then the two halves fall down
@@ -705,10 +734,14 @@ async function playShreddedFx(tokenId){
             const fall = u * u, ang = r.side * 0.15 * u;
             const co = Math.cos(ang), si = Math.sin(ang);
             const ox = r.side * 0.12 * size * u, oy = 0.5 * size * fall;
+            // The halves inherit the shield's impact at the break
+            // (so the swap is seamless); it decays as they fall.
+            const iccx = cx + (r.ccx - cx) * sc + jx, iccy = cy + (r.ccy - cy) * sc + jy;
             const cmds = [];
             r.pts.forEach((p, i) => {
-              const rx = r.ccx + (p.x - r.ccx) * co - (p.y - r.ccy) * si + ox;
-              const ry = r.ccy + (p.x - r.ccx) * si + (p.y - r.ccy) * co + oy;
+              const q = xformPt(p, sc, jx, jy);
+              const rx = iccx + (q.x - iccx) * co - (q.y - iccy) * si + ox;
+              const ry = iccy + (q.x - iccx) * si + (q.y - iccy) * co + oy;
               cmds.push([i === 0 ? 0 : 1, rx, ry]);
             });
             cmds.push([5]);
