@@ -212,6 +212,9 @@ function bridgeSoon(){
 // the inner ends rotate, clockwise (+30°), as the aperture opens.
 // v568: the outer ends move too, counter-clockwise (-30°), while
 // the inner ends rotate clockwise — the two ends scissor apart.
+// v569: INVERTED — the yellow is the centre disc now, and the
+// triangles have no fill (only the ray strokes show, and the token
+// shows through them). The centre disc opens to 0.30, not 0.45.
 // Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
@@ -272,6 +275,12 @@ function bridgeSoon(){
 // hit 2), peaking when the slashes land.
 // v568: the crack pops in instantly at the 1st hit (0.75s), thick
 // and near-black, so it reads as the 1st hit's mark.
+// v569: the shield is the icon's own shape now — its curved sides
+// are real cubic curves (not a straight-line polygon through the
+// control points) and it is slightly narrowed (x*0.92). The crack
+// is a filled lightning bolt that widens toward the top, as in the
+// icon, not a parallel-sided stroked line. The halves are command
+// lists (curved side + crack) so they match the shield exactly.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const SHREDDED_FX_COLOR = '#c8d2dc';
@@ -552,6 +561,10 @@ async function playLockOnFx(tokenId){
 // 1st hit, down-right on the 2nd), peaking when the slashes land,
 // so the claws are visibly breaking it. The halves inherit the
 // impact at the break, so the swap is seamless.
+// v569: the shield's sides are the icon's own cubic curves (not a
+// straight-line polygon) and it is slightly narrowed (x*0.92); the
+// crack is a filled lightning bolt widening toward the top, as in
+// the icon. The halves are command lists so they match the shield.
 // v568: the crack now pops in INSTANTLY at the 1st hit (0.75s) and
 // is thick and near-black, so it unmistakably reads as the 1st
 // hit's mark — in v567 it faded in slowly and thin, and the user
@@ -609,44 +622,80 @@ async function playShreddedFx(tokenId){
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
-    // v563: the shield as on the Shredded icon — a heater shield with
-    // a peaked top, curved sides and a bottom point, taken from the
-    // icon's own path (ruslan-sh/owlbear-lancer-statuses/icons/
-    // shredded.svg, 64x64 viewBox; the curved sides are approximated
-    // by their control points). The icon's 64 units map to 2.2 token
-    // sizes, so the shield is a touch larger than the token.
+    // v569: the shield as on the Shredded icon — a heater shield with
+    // a peaked top and CURVED sides (the icon's own cubic curves, not
+    // a straight-line polygon), slightly narrowed (x*0.92). The icon's
+    // 64 units map to 2.2 token sizes, so the shield is a touch
+    // larger than the token.
     const S = (x, y) => ({ x: cx + x * size, y: cy + y * size });
-    const SH = [S(-0.55, -0.52), S(0, -0.65), S(0.55, -0.52), S(0.58, 0.07), S(0.41, 0.41), S(0, 0.69), S(-0.41, 0.41), S(-0.58, 0.07)];
-    // The crack, as on the icon: a zigzag lightning crack from the top
-    // edge down to the bottom point. The shield breaks along it.
-    const CRACK = [S(-0.07, -0.65), S(0.14, -0.34), S(-0.14, -0.07), S(0.17, 0.21), S(-0.07, 0.48), S(0, 0.69)];
-    // The two halves the shield breaks into, split along the crack.
-    const halfL = [CRACK[0], SH[0], SH[7], SH[6], SH[5], CRACK[4], CRACK[3], CRACK[2], CRACK[1]];
-    const halfR = [CRACK[0], CRACK[1], CRACK[2], CRACK[3], CRACK[4], SH[5], SH[4], SH[3], SH[2], SH[1]];
+    const NARROW = 0.92;
+    const P = (x, y) => S(x * NARROW, y);
+    const SH_TL = P(-0.55, -0.52), SH_PEAK = P(0, -0.65), SH_TR = P(0.55, -0.52);
+    const SH_RC1 = P(0.58, 0.07), SH_RC2 = P(0.41, 0.41), SH_BOT = P(0, 0.69);
+    const SH_LC1 = P(-0.41, 0.41), SH_LC2 = P(-0.58, 0.07);
+    // The shield outline: peaked top (two straight lines), then the
+    // icon's cubic curves down each side to the bottom point.
+    const shieldCmds = () => [
+      [0, SH_TL.x, SH_TL.y],
+      [1, SH_PEAK.x, SH_PEAK.y],
+      [1, SH_TR.x, SH_TR.y],
+      [4, SH_RC1.x, SH_RC1.y, SH_RC2.x, SH_RC2.y, SH_BOT.x, SH_BOT.y],
+      [4, SH_LC1.x, SH_LC1.y, SH_LC2.x, SH_LC2.y, SH_TL.x, SH_TL.y],
+      [5],
+    ];
+    // The crack's centreline, as on the icon: a zigzag from near the
+    // top peak down to the bottom point. The shield breaks along it.
+    const CRACK = [P(-0.07, -0.65), P(0.14, -0.34), P(-0.14, -0.07), P(0.17, 0.21), P(-0.07, 0.48), P(0, 0.69)];
+    // The visible crack, as on the icon: a FILLED lightning bolt
+    // (a tapered zigzag band) that widens toward the top — not a
+    // parallel-sided stroked line. Taken from the icon's own crack
+    // path (shredded.svg).
+    const CRACK_BOLT = [P(-0.24, -0.72), P(-0.03, -0.38), P(-0.28, -0.10), P(0.07, 0.17), P(-0.10, 0.45), P(0.24, 0.17), P(0.03, -0.10), P(0.28, -0.38), P(0.10, -0.65)];
+    // The two halves the shield breaks into, split along the crack's
+    // centreline. Each half is a command list (the curved side is a
+    // cubic, the crack is straight lines).
+    const halfLCmds = () => {
+      const cmds = [[0, SH_TL.x, SH_TL.y], [1, SH_PEAK.x, SH_PEAK.y]];
+      for (const p of CRACK) cmds.push([1, p.x, p.y]);
+      cmds.push([4, SH_LC1.x, SH_LC1.y, SH_LC2.x, SH_LC2.y, SH_TL.x, SH_TL.y]);
+      cmds.push([5]);
+      return cmds;
+    };
+    const halfRCmds = () => {
+      const cmds = [[0, SH_PEAK.x, SH_PEAK.y], [1, SH_TR.x, SH_TR.y]];
+      cmds.push([4, SH_RC1.x, SH_RC1.y, SH_RC2.x, SH_RC2.y, SH_BOT.x, SH_BOT.y]);
+      for (let j = CRACK.length - 2; j >= 0; j--) cmds.push([1, CRACK[j].x, CRACK[j].y]);
+      cmds.push([5]);
+      return cmds;
+    };
+    // Centroid of a command list (average of its endpoints) — the
+    // pivot a half tips around as it falls.
+    const cmdsCentroid = (cmds) => {
+      let sx = 0, sy = 0, n = 0;
+      for (const c of cmds){
+        if (c[0] === 5) continue;
+        sx += c[c.length - 2]; sy += c[c.length - 1]; n++;
+      }
+      return { x: sx / n, y: sy / n };
+    };
     const pathCmds = pts => {
       const cmds = [[0, pts[0].x, pts[0].y]];
       for (let i = 1; i < pts.length; i++) cmds.push([1, pts[i].x, pts[i].y]);
       cmds.push([5]);
       return cmds;
     };
-    const crackCmds = () => {
-      const cmds = [];
-      CRACK.forEach((p, j) => cmds.push([j === 0 ? 0 : 1, p.x, p.y]));
-      return cmds;
-    };
     // The shield first (bottom), the crack above it, the halves above
     // that (invisible until the break), then the slashes.
     // v564: keep their ids — at the break they are hard-deleted, not
     // just hidden by opacity (in v563 they stayed visible after it).
-    const shieldItem = sdk.buildPath().commands(pathCmds(SH)).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
-    const crackItem = sdk.buildPath().commands(crackCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor('#1a2027').strokeOpacity(0).strokeWidth(Math.max(4, size * 0.05)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const shieldItem = sdk.buildPath().commands(shieldCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const crackItem = sdk.buildPath().commands(pathCmds(CRACK_BOLT)).fillRule('nonzero').fillColor('#1a2027').fillOpacity(0).strokeColor('#1a2027').strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
     const shieldCrackIds = [shieldItem.id, crackItem.id];
     addRole(shieldItem, { kind: 'shield' });
     addRole(crackItem, { kind: 'crack' });
-    for (const h of [{ pts: halfL, side: -1 }, { pts: halfR, side: 1 }]){
-      const ccx = h.pts.reduce((a, p) => a + p.x, 0) / h.pts.length;
-      const ccy = h.pts.reduce((a, p) => a + p.y, 0) / h.pts.length;
-      addRole(sdk.buildPath().commands(pathCmds(h.pts)).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: h.side < 0 ? 'halfL' : 'halfR', pts: h.pts, ccx, ccy, side: h.side });
+    for (const h of [{ cmds: halfLCmds(), side: -1 }, { cmds: halfRCmds(), side: 1 }]){
+      const cc = cmdsCentroid(h.cmds);
+      addRole(sdk.buildPath().commands(h.cmds).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: h.side < 0 ? 'halfL' : 'halfR', cmds: h.cmds, ccx: cc.x, ccy: cc.y, side: h.side });
     }
     for (const d of dirs){
       for (let i = -1; i <= 1; i++){
@@ -694,6 +743,27 @@ async function playShreddedFx(tokenId){
     // at the break, so the swap is seamless, and it decays as they fall.
     const pulse = (t, t0, dur) => { const u = (t - t0) / dur; if (u <= 0 || u >= 1) return 0; return Math.sin(Math.PI * u); };
     const xformPt = (p, s, jx, jy) => ({ x: cx + (p.x - cx) * s + jx, y: cy + (p.y - cy) * s + jy });
+    // Transform a command list by the impact (scale around the token
+    // centre + jolt) and optionally a rotation around (ccx,ccy) by
+    // ang plus an offset (ox,oy) — the shield takes the impact only,
+    // the halves take impact + fall. A command is [type, ...coords]
+    // with coords as x,y pairs (MOVE/LINE: 1 pair, CUBIC: 3 pairs).
+    const xformCmds = (cmds, s, jx, jy, ang, ccx, ccy, ox, oy) => {
+      const co = Math.cos(ang), si = Math.sin(ang);
+      const out = [];
+      for (const c of cmds){
+        if (c[0] === 5){ out.push([5]); continue; }
+        const nc = [c[0]];
+        for (let k = 1; k < c.length; k += 2){
+          const q = xformPt({ x: c[k], y: c[k+1] }, s, jx, jy);
+          const rx = ccx + (q.x - ccx) * co - (q.y - ccy) * si + ox;
+          const ry = ccy + (q.x - ccx) * si + (q.y - ccy) * co + oy;
+          nc.push(rx, ry);
+        }
+        out.push(nc);
+      }
+      return out;
+    };
     const tick = () => {
       if (activeShreddedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
@@ -726,34 +796,23 @@ async function playShreddedFx(tokenId){
           if (r.kind === 'shield'){
             // The icon's shield, whole until the 2nd hit breaks it;
             // it swells and jolts with each hit.
-            d.commands = pathCmds(SH.map(p => xformPt(p, sc, jx, jy)));
+            d.commands = xformCmds(shieldCmds(), sc, jx, jy, 0, cx, cy, 0, 0);
             setOp(d, appear * (t < 1.35 ? 1 : 0));
           } else if (r.kind === 'crack'){
-            // The zigzag crack appears on the 1st hit, gone at the break;
-            // it rides the shield's impact.
-            const cmds = [];
-            CRACK.forEach((p, j) => { const q = xformPt(p, sc, jx, jy); cmds.push([j === 0 ? 0 : 1, q.x, q.y]); });
-            d.commands = cmds;
-            setStrokeOp(d, crackOp);
+            // The lightning-bolt crack pops in on the 1st hit, gone
+            // at the break; it rides the shield's impact.
+            d.commands = pathCmds(CRACK_BOLT.map(p => xformPt(p, sc, jx, jy)));
+            setOp(d, crackOp);
           } else if (r.kind === 'halfL' || r.kind === 'halfR'){
             // Invisible until the break; then the two halves fall down
             // (accelerating), drift apart, tip outward a little, and fade.
             const u = Math.min(1, Math.max(0, (t - 1.35) / 0.75));
             const fall = u * u, ang = r.side * 0.15 * u;
-            const co = Math.cos(ang), si = Math.sin(ang);
             const ox = r.side * 0.12 * size * u, oy = 0.5 * size * fall;
             // The halves inherit the shield's impact at the break
             // (so the swap is seamless); it decays as they fall.
             const iccx = cx + (r.ccx - cx) * sc + jx, iccy = cy + (r.ccy - cy) * sc + jy;
-            const cmds = [];
-            r.pts.forEach((p, i) => {
-              const q = xformPt(p, sc, jx, jy);
-              const rx = iccx + (q.x - iccx) * co - (q.y - iccy) * si + ox;
-              const ry = iccy + (q.x - iccx) * si + (q.y - iccy) * co + oy;
-              cmds.push([i === 0 ? 0 : 1, rx, ry]);
-            });
-            cmds.push([5]);
-            d.commands = cmds;
+            d.commands = xformCmds(r.cmds, sc, jx, jy, ang, iccx, iccy, ox, oy);
             setOp(d, (t < 1.35 ? 0 : (1 - u)) * fo);
           } else if (r.kind === 'slash'){
             // The slash draws in from its entry edge: the tip advances
@@ -793,6 +852,9 @@ async function playShreddedFx(tokenId){
 // ends stay put and only the inner ends rotate, clockwise (+30°),
 // while the aperture opens. The old whole-disc rotation (-30°
 // counter-clockwise) is gone.
+// v569: INVERTED — the yellow is the centre disc now (it opens to
+// 0.30, not 0.45), and the triangles have no fill: only the ray
+// strokes show, and the token shows through them.
 // v559–v562: the old design was a heater shield that shattered into
 // shards (v559 4 equal shards, v560 5 irregular, v561 two hits with
 // 8 shards and burnt orange, v562 hard-delete at the shatter).
@@ -831,11 +893,13 @@ async function playExposedFx(tokenId){
     if (!(size > 0)) return;
     const minY = b.min.y;
     const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
-    // The disc: 8 triangular wedges (annular sectors) that tile a
-    // round shield, outer radius 0.55 token sizes. The wedges are
-    // separated by a 1.5° gap per side — the sun-ray cracks. The
-    // inner radius is the aperture: a small transparent hole in the
-    // centre (the diaphragm) through which the token shows.
+    // The disc: a yellow centre circle (the diaphragm) with 8
+    // triangular wedges around it, cut by sun-ray cracks, as in the
+    // icon. The wedges have NO fill now (v569) — only the ray
+    // strokes show, and the token shows through the triangles; the
+    // yellow is the centre disc. Outer radius 0.55 token sizes.
+    // The inner radius is the centre disc: it starts at 0.08 and
+    // opens to 0.30 token sizes (v569: not as wide as the old 0.45).
     const R = size * 0.55, GAP = Math.PI / 180 * 1.5;
     // v565: the rays meet the centre AT AN ANGLE, as in the icon —
     // each ray's line is offset from the centre (a pinwheel), it
@@ -863,9 +927,19 @@ async function playExposedFx(tokenId){
       cmds.push([5]);
       return cmds;
     };
+    // A circle as a Path (24 points) — the yellow centre disc, whose
+    // radius is the aperture and grows as it opens.
+    const circlePts = (r, n) => {
+      const pts = [];
+      for (let k = 0; k < n; k++){ const a = k / n * Math.PI * 2; pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); }
+      return pts;
+    };
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
+    // The yellow centre disc first (bottom), then the 8 wedges (the
+    // ray strokes draw over it).
+    addRole(sdk.buildPath().commands(pathCmds(circlePts(size * 0.08, 24))).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_COLOR).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'disc' });
     for (let i = 0; i < 8; i++){
       addRole(sdk.buildPath().commands(pathCmds(wedgePts(i, size * 0.08, 0, 0))).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'wedge', i });
     }
@@ -908,20 +982,24 @@ async function playExposedFx(tokenId){
       const appear = easeOut(Math.min(1, t / 0.3));
       const crackOp = t < 0.4 ? 0 : Math.min(1, (t - 0.4) / 0.2);
       // The inner ends rotate clockwise and the outer ends
-      // counter-clockwise, and the aperture opens over 0.6–1.8s,
-      // exposing the token.
+      // counter-clockwise, and the centre disc opens over 0.6–1.8s.
       const open = easeOut(Math.min(1, Math.max(0, (t - 0.6) / 1.2)));
       const innerRot = Math.PI / 6 * open; // +30°, clockwise (y grows down, so a growing angle turns clockwise)
       const outerRot = -Math.PI / 6 * open; // -30°, counter-clockwise — the two ends scissor apart
-      const ap = size * (0.08 + (0.45 - 0.08) * open);
+      const ap = size * (0.08 + (0.30 - 0.08) * open); // v569: the centre disc opens to 0.30, not 0.45
       const fo = fadeOut(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
-          if (r.kind === 'wedge'){
-            d.commands = pathCmds(wedgePts(r.i, ap, innerRot, outerRot));
+          if (r.kind === 'disc'){
+            // The yellow centre disc, growing as it opens.
+            d.commands = pathCmds(circlePts(ap, 24));
             setFillOp(d, appear * fo);
+          } else if (r.kind === 'wedge'){
+            d.commands = pathCmds(wedgePts(r.i, ap, innerRot, outerRot));
+            // v569: the triangles have no fill — only the ray
+            // strokes show, and the token shows through them.
             setStrokeOp(d, crackOp * fo);
           } else if (r.kind === 'text'){
             if (d.text && d.text.style){ d.text.style.fillOpacity = pop(t); d.text.style.strokeOpacity = pop(t); }
