@@ -1401,10 +1401,10 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v560</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v561</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
-<script src="./db.js?v=560"></script>
-<script src="./pilot_gear_db.js?v=560"></script>
+<script src="./db.js?v=561"></script>
+<script src="./pilot_gear_db.js?v=561"></script>
 <script>// Единый вид поиска (v25, v258 — полноэкранный вид вместо диалога): поиск вместо встроенных полей.
 // kind: weapon (ctx = индекс маунта), system, talent, trigger, license, frame.
 let searchKind = null, searchCtx = null, searchFrameAll = false, searchBrowse = false;
@@ -1843,7 +1843,7 @@ const STATUS_INFO = {
   'Danger Zone': { ru:"Опасная зона", d_ru:"Нагрев на половине Heat Cap и выше. Сам по себе эффекта нет, но активирует атаки, таланты и эффекты. Мех заметно светится и дымится.", d_en:"Heat at half Heat Cap or more. No effect by itself, but it enables attacks, talents and effects. The mech visibly glows and smokes.", c:'#ff6b6b' },
   'Down and Out': { ru:"Выведен из строя", d_ru:"Пилот без сознания и Stunned; любой новый урон убивает. При отдыхе приходит в себя с половиной HP.", d_en:"The pilot is unconscious and STUNNED; any further damage kills them. They regain consciousness and half their HP when they rest.", c:'#868e96' },
   'Engaged': { ru:"В контакте", d_ru:"Если персонаж подходит вплотную к врагу, оба в контакте, пока стоят рядом. Дальнобойные атаки в контакте — с +1 Difficulty. Если ты вступил в контакт с целью твоего размера или больше во время движения, движение сразу останавливается, неиспользованное движение теряется.", d_en:"Ranged attacks at +1 Difficulty. If you become ENGAGED by a target of the same SIZE or greater during a move, the movement ends immediately and any unused movement is lost.", c:'#e8590c' },
-  'Exposed': { ru:"Уязвим", d_ru:"Весь кинетический, взрывной и энергетический урон по цели удваивается до любых снижений (броня и т.п.). Снимается действием Stabilize.", d_en:"All kinetic, explosive or energy damage taken is doubled, before any reductions. A mech can clear EXPOSED by taking the STABILIZE action.", c:'#ff7a00' },
+  'Exposed': { ru:"Уязвим", d_ru:"Весь кинетический, взрывной и энергетический урон по цели удваивается до любых снижений (броня и т.п.). Снимается действием Stabilize.", d_en:"All kinetic, explosive or energy damage taken is doubled, before any reductions. A mech can clear EXPOSED by taking the STABILIZE action.", c:'#c2410c' },
   'Hidden': { ru:"Скрыт", d_ru:"Нельзя нацеливать враждебные атаки и действия, не вызывает engagement, враги знают лишь примерное местоположение. Зонные атаки всё равно попадают. Теряется после атаки, принуждения к спасброску, реакции, Boost или потери укрытия; снимается вражеским Search.", d_en:"Can\'t be targeted by hostile attacks or actions, doesn\'t cause engagement, and enemies only know your approximate location. Attacking, forcing saves, taking reactions, using BOOST and losing cover remove HIDDEN.", c:'#2f9e44' },
   'Invisible': { ru:"Невидим", d_ru:"Любая атака по цели (рукопашная, дальнобойная, тех, зонная) имеет 50% шанс промахнуться сразу, до броска атаки. Невидимый всегда может Hide, даже без укрытия.", d_en:"All attacks against you, regardless of type, have a 50% chance to miss outright, before an attack roll. You can always HIDE, even without cover.", c:'#7048e8' },
   'Prone': { ru:"Лежит", d_ru:"Атаки по лежащей цели — с +1 Accuracy. Лежащий также Slowed и движется как по трудной местности. Встать можно вместо стандартного движения (если не Immobilized); это не движение, поэтому не провоцирует Overwatch.", d_en:"Attacks against you get +1 Accuracy. You are also SLOWED and count as moving in difficult terrain. Stand up instead of your standard move (unless IMMOBILIZED); standing up doesn\'t count as movement.", c:'#a16207' },
@@ -7609,6 +7609,6 @@ document.querySelectorAll('.res[data-bar]').forEach(card => {
   renderBar();
 });
 </script>
-<script type="module" src="obr-sync.js?v=560"></script>
+<script type="module" src="obr-sync.js?v=561"></script>
 </body>
 </html>

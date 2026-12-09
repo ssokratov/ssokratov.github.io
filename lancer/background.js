@@ -202,9 +202,10 @@ function bridgeSoon(){
 // big LOCK ON appear above it. Shredded (v556): 3 parallel tapered
 // claw slashes rake diagonally across the token from one side, then 3
 // more from the other side, crossing the first set, and a big SHREDDED
-// appears above it. Exposed (v559, reworked v560): a whole shield
-// over the token shatters into 5 irregular shards that fly outward
-// and rotate counter-clockwise, and a big EXPOSED appears above it.
+// appears above it. Exposed (v559, reworked v560/v561): a whole
+// 8-point shield over the token takes two hits — it swells, cracks
+// appear, then it shatters into 8 irregular shards that fly outward
+// and rotate counter-clockwise — and a big EXPOSED appears above it.
 // Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
@@ -258,10 +259,11 @@ const LOCKON_FX_TEXT_STROKE = '#063b22';
 const SHREDDED_FX_COLOR = '#c8d2dc';
 const SHREDDED_FX_TEXT_STROKE = '#39424e';
 // v559: Exposed animation — a shield over the token that shatters
-// into 4 shards, then a big EXPOSED above it. Flame orange #ff7a00,
-// the same colour as the Exposed status badge.
-const EXPOSED_FX_COLOR = '#ff7a00';
-const EXPOSED_FX_TEXT_STROKE = '#5c2400';
+// into shards, then a big EXPOSED above it. v561: the colour is a
+// solid burnt orange #c2410c now (the flame orange #ff7a00 was too
+// garish), the same colour as the Exposed status badge.
+const EXPOSED_FX_COLOR = '#c2410c';
+const EXPOSED_FX_TEXT_STROKE = '#7c2d12';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
 const bgLockOnSet = new Set(); // tokenIds with a lock-on marker, last pass
 const bgShreddedSet = new Set(); // tokenIds with a shredded marker, last pass
@@ -328,6 +330,12 @@ function stopLockOnFx(tokenId){
 }
 async function playLockOnFx(tokenId){
   stopLockOnFx(tokenId);
+  // v561 (race fix, same in all three effects): register a pending
+  // state BEFORE the async setup, so a second invocation's stop can
+  // find us and we can detect being superseded instead of orphaning
+  // our items (the v560 Exposed bug: a whole shield stayed behind).
+  const pending = { ids: [], timer: 0, kill: 0 };
+  activeLockOnFx.set(tokenId, pending);
   try {
     if (!animationsEnabled()) return;
     if (!OBR.scene || !OBR.scene.local || !OBR.scene.local.addItems) return;
@@ -424,6 +432,11 @@ async function playLockOnFx(tokenId){
     const tw = fs * 4.6, th = fs * 1.5;
     addRole(sdk.buildText().plainText('LOCK ON').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('LEFT').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(LOCKON_FX_COLOR).fillOpacity(0).strokeColor(LOCKON_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx + size * 0.06, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
+    if (activeLockOnFx.get(tokenId) !== pending){
+      // Superseded while setting up — delete our items, don't leave an orphan.
+      OBR.scene.local.deleteItems(items.map(it => it.id)).catch(() => {});
+      return;
+    }
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeLockOnFx.set(tokenId, state);
     const start = performance.now();
@@ -515,6 +528,10 @@ function stopShreddedFx(tokenId){
 }
 async function playShreddedFx(tokenId){
   stopShreddedFx(tokenId);
+  // v561 (race fix, same in all three effects): register a pending
+  // state BEFORE the async setup — see playLockOnFx.
+  const pending = { ids: [], timer: 0, kill: 0 };
+  activeShreddedFx.set(tokenId, pending);
   try {
     if (!animationsEnabled()) return;
     if (!OBR.scene || !OBR.scene.local || !OBR.scene.local.addItems) return;
@@ -557,6 +574,11 @@ async function playShreddedFx(tokenId){
     const tw = fs * 5.3, th = fs * 1.5;
     addRole(sdk.buildText().plainText('SHREDDED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
+    if (activeShreddedFx.get(tokenId) !== pending){
+      // Superseded while setting up — delete our items, don't leave an orphan.
+      OBR.scene.local.deleteItems(items.map(it => it.id)).catch(() => {});
+      return;
+    }
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeShreddedFx.set(tokenId, state);
     const start = performance.now();
@@ -600,15 +622,26 @@ async function playShreddedFx(tokenId){
 // v559: Exposed animation — a shield drawn over the token shatters
 // into shards that fly apart, spin and dissolve, then a big EXPOSED
 // appears centred above the token. Timing: shield fades in 0–0.3s,
-// shatters 0.5–1.3s, EXPOSED pops in at 0.9s, fade 2.3–3.0s, total
-// 3.0s. Same local-items pattern as the other effects: no scene
-// writes, per-user, setInterval 50ms, hard delete at 3.2s.
+// EXPOSED pops in after the shatter, fade 2.3–3.0s, total 3.0s.
+// Same local-items pattern as the other effects: no scene writes,
+// per-user, setInterval 50ms, hard delete at 3.2s.
 // v560: the shield is ONE whole path until the shatter (no cracks at
 // first), then it swaps for 5 irregular shards — jagged cracks from
 // an off-centre point to the 5 vertices, uneven sizes (30/23/14/18/
 // 15%) — and all of them rotate counter-clockwise while flying
 // outward from the centre. The v559 4-equal-quarters version looked
 // flat and showed its seams from the start.
+// v561: two hits and a rounder shield. The shield is an 8-point
+// heater shape now (peaked top, bulging sides, bottom point); hit 1
+// (0.35s) swells it briefly and the cracks appear; hit 2 (0.9s)
+// swells it again and it shatters at the peak (1.0s) into 8 uneven
+// shards (5–25% of the shield) that drift longer (until 2.0s).
+// EXPOSED pops in at 1.2s. The colour is a solid burnt orange
+// #c2410c now (the flame orange was too garish). Also fixed the
+// v560 orphan bug: two overlapping invocations could leave a whole
+// shield frozen behind the shards — the state is now registered
+// before the async setup, and a superseded invocation deletes its
+// own items instead of orphaning them (same fix in Lock On/Shredded).
 function stopExposedFx(tokenId){
   const cur = activeExposedFx.get(tokenId);
   if (!cur) return;
@@ -621,6 +654,10 @@ function stopExposedFx(tokenId){
 }
 async function playExposedFx(tokenId){
   stopExposedFx(tokenId);
+  // v561: register a pending state BEFORE the async setup (see the
+  // function comment — this is the orphan-shield fix).
+  const pending = { ids: [], timer: 0, kill: 0 };
+  activeExposedFx.set(tokenId, pending);
   try {
     if (!animationsEnabled()) return;
     if (!OBR.scene || !OBR.scene.local || !OBR.scene.local.addItems) return;
@@ -634,41 +671,58 @@ async function playExposedFx(tokenId){
     if (!(size > 0)) return;
     const minY = b.min.y;
     const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
-    // Shield pentagon, slightly larger than the token: flat top, sides
-    // tapering to a bottom point. At first it is drawn as ONE whole
-    // path, so there are no cracks at all. At the shatter (0.5s) it is
-    // swapped for 5 irregular shards: the pentagon is split by jagged
-    // cracks from a slightly off-centre point to its 5 vertices, each
-    // crack kinking sideways, so the pieces have uneven angles and
-    // sizes (30/23/14/18/15% of the shield, verified numerically).
-    const W = size * 0.55, T = size * 0.55, B = size * 0.6, SW = W * 0.92;
+    // Shield: an 8-point heater shield, rounder and more interesting
+    // than the v560 pentagon — a peaked top edge, sides bulging out
+    // then tapering to a bottom point. Slightly larger than the token.
+    // At first it is drawn as ONE whole path, so there are no cracks
+    // at all. At the shatter (1.0s) it is swapped for 8 irregular
+    // shards: the shield is split by jagged cracks from a shifted
+    // centre point to its 8 vertices, each crack kinking sideways, so
+    // the pieces have uneven angles and sizes (5–25% of the shield,
+    // verified numerically — the smallest is a real chip, not a sliver).
     const P = (x, y) => ({ x: cx + x, y: cy + y });
-    const V = [P(-W, -T), P(W, -T), P(SW, 0), P(0, B), P(-SW, 0)];
-    const C = { x: cx - size * 0.06, y: cy + size * 0.03 }; // crack centre, off-centre on purpose
+    const V = [
+      P(-0.55 * size, -0.45 * size), P(0, -0.58 * size),
+      P(0.55 * size, -0.45 * size), P(0.58 * size, -0.08 * size),
+      P(0.40 * size, 0.28 * size), P(0, 0.62 * size),
+      P(-0.40 * size, 0.28 * size), P(-0.58 * size, -0.08 * size),
+    ];
+    const C = { x: cx - size * 0.08, y: cy + size * 0.08 }; // crack centre, shifted so some shards are smaller
     // Kinked cracks: each crack runs from C to a vertex, kinking
     // sideways part-way (fraction f, perpendicular offset o, in token
     // sizes). The same kink point is shared by both neighbouring
     // shards, so the pieces tile the shield exactly.
     const kinks = V.map((v, i) => {
-      const f = [0.55, 0.62, 0.50, 0.58, 0.65][i], o = [0.06, -0.08, 0.05, -0.07, 0.04][i] * size;
+      const f = [0.55, 0.62, 0.50, 0.58, 0.65, 0.52, 0.60, 0.56][i], o = [0.06, -0.08, 0.05, -0.07, 0.04, -0.06, 0.08, -0.05][i] * size;
       const dx = v.x - C.x, dy = v.y - C.y, L = Math.hypot(dx, dy) || 1;
       return { x: C.x + f * dx - (dy / L) * o, y: C.y + f * dy + (dx / L) * o };
     });
     const shards = V.map((v, i) => ({
-      pts: [v, V[(i + 1) % 5], kinks[(i + 1) % 5], C, kinks[i]],
-      spin: [-0.3, -0.45, -0.25, -0.4, -0.35][i], // all negative: counter-clockwise on screen (y grows down)
+      pts: [v, V[(i + 1) % 8], kinks[(i + 1) % 8], C, kinks[i]],
+      spin: [-0.3, -0.45, -0.25, -0.4, -0.35, -0.5, -0.28, -0.42][i], // all negative: counter-clockwise on screen (y grows down)
     }));
+    // The crack lines: one stroke-only path holding all 8 kinked
+    // polylines (vertex -> kink -> centre). It fades in after the
+    // first hit and vanishes at the shatter.
+    const crackLines = V.map((v, i) => [v, kinks[i], C]);
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
+    const scalePt = (p, s) => ({ x: cx + (p.x - cx) * s, y: cy + (p.y - cy) * s });
     const pathCmds = pts => {
       const cmds = [[0, pts[0].x, pts[0].y]];
       for (let i = 1; i < pts.length; i++) cmds.push([1, pts[i].x, pts[i].y]);
       cmds.push([5]);
       return cmds;
     };
-    // The whole shield first (bottom), the shards above it.
+    const crackCmds = (sc) => {
+      const cmds = [];
+      for (const line of crackLines) line.forEach((p, j) => { const s = scalePt(p, sc); cmds.push([j === 0 ? 0 : 1, s.x, s.y]); });
+      return cmds;
+    };
+    // The whole shield first (bottom), cracks above it, shards above that.
     addRole(sdk.buildPath().commands(pathCmds(V)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'shield' });
+    addRole(sdk.buildPath().commands(crackCmds(1)).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'cracks' });
     for (const s of shards){
       const ccx = s.pts.reduce((a, p) => a + p.x, 0) / s.pts.length;
       const ccy = s.pts.reduce((a, p) => a + p.y, 0) / s.pts.length;
@@ -679,46 +733,70 @@ async function playExposedFx(tokenId){
     const tw = fs * 4.6, th = fs * 1.5;
     addRole(sdk.buildText().plainText('EXPOSED').textType('PLAIN').fontSize(fs).fontWeight(700).textAlign('CENTER').textAlignVertical('MIDDLE').width(tw).height(th).fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeWidth(Math.max(2, fs * 0.06)).strokeOpacity(0).position({ x: cx - tw / 2, y: minY - gap - arm - size * 0.06 - th }).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'text' });
     await OBR.scene.local.addItems(items);
+    if (activeExposedFx.get(tokenId) !== pending){
+      // Superseded while setting up — delete our items, don't leave an orphan.
+      OBR.scene.local.deleteItems(items.map(it => it.id)).catch(() => {});
+      return;
+    }
     const state = { ids: items.map(it => it.id), timer: 0, kill: 0 };
     activeExposedFx.set(tokenId, state);
     const start = performance.now();
     const easeOut = u => 1 - Math.pow(1 - u, 3);
     const fadeOut = t => t < 2.3 ? 1 : Math.max(0, 1 - (t - 2.3) / 0.7);
-    const pop = t => t < 0.9 ? 0 : fadeOut(t);
+    const pop = t => t < 1.2 ? 0 : fadeOut(t);
     const setOp = (draft, o) => {
       const st = draft.style;
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
       else if (st && typeof st === 'object'){ if (typeof st.strokeOpacity === 'number') st.strokeOpacity = o; if (typeof st.fillOpacity === 'number') st.fillOpacity = o; }
     };
+    // Stroke-only opacity (the cracks path must keep fillOpacity 0).
+    const setStrokeOp = (draft, o) => {
+      const st = draft.style;
+      if (Array.isArray(st)){ for (const s of st){ if (s && typeof s.strokeOpacity === 'number') s.strokeOpacity = o; } }
+      else if (st && typeof st === 'object' && typeof st.strokeOpacity === 'number') st.strokeOpacity = o;
+    };
+    // Impact pulse: a quick swell and back. Hit 1 at 0.35s (full
+    // up-down over 0.25s); hit 2 rises from 0.9s to the shatter at 1.0s.
+    const pulse = (t, t0, dur) => { const u = (t - t0) / dur; if (u <= 0 || u >= 1) return 0; return Math.sin(Math.PI * u); };
     const tick = () => {
       if (activeExposedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopExposedFx(tokenId); return; }
       const appear = easeOut(Math.min(1, t / 0.3));
-      const q = easeOut(Math.min(1, Math.max(0, (t - 0.5) / 0.8)));
+      const sc = 1 + 0.08 * pulse(t, 0.35, 0.25) + 0.08 * pulse(t, 0.9, 0.2);
+      const q = easeOut(Math.min(1, Math.max(0, (t - 1.0) / 1.0)));
       const fo = fadeOut(t);
+      const crackOp = t < 0.5 ? 0 : t < 1.0 ? Math.min(1, (t - 0.5) / 0.1) : 0;
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'shield'){
-            // Whole until the shatter, then gone — the shards take over.
-            setOp(d, appear * (t < 0.5 ? 1 : 0));
+            // Whole until the shatter, swelling with each hit.
+            d.commands = pathCmds(V.map(p => scalePt(p, sc)));
+            setOp(d, appear * (t < 1.0 ? 1 : 0));
+          } else if (r.kind === 'cracks'){
+            // Appear after the first hit, gone at the shatter.
+            d.commands = crackCmds(sc);
+            setStrokeOp(d, crackOp);
           } else if (r.kind === 'shard'){
             // Invisible until the shatter; then rotate around the own
             // centroid (all spins negative = counter-clockwise on
-            // screen) and fly outward from the centre, dissolving.
+            // screen) and drift outward from the centre, dissolving.
+            // Scaled by the hit pulse too, so the swap at 1.0s is seamless.
             const a = r.spin * q, co = Math.cos(a), si = Math.sin(a);
-            const ox = r.dx * q * size * 0.4, oy = r.dy * q * size * 0.4;
+            const ox = r.dx * q * size * 0.45, oy = r.dy * q * size * 0.45;
+            const scx = cx + (r.ccx - cx) * sc, scy = cy + (r.ccy - cy) * sc;
             const cmds = [];
             r.pts.forEach((p, i) => {
-              const rx = r.ccx + (p.x - r.ccx) * co - (p.y - r.ccy) * si + ox;
-              const ry = r.ccy + (p.x - r.ccx) * si + (p.y - r.ccy) * co + oy;
+              const sp = scalePt(p, sc);
+              const rx = scx + (sp.x - scx) * co - (sp.y - scy) * si + ox;
+              const ry = scy + (sp.x - scx) * si + (sp.y - scy) * co + oy;
               cmds.push([i === 0 ? 0 : 1, rx, ry]);
             });
             cmds.push([5]);
             d.commands = cmds;
-            setOp(d, (t < 0.5 ? 0 : (1 - q)) * fo);
+            setOp(d, (t < 1.0 ? 0 : (1 - q)) * fo);
           } else if (r.kind === 'text'){
             if (d.text && d.text.style){ d.text.style.fillOpacity = pop(t); d.text.style.strokeOpacity = pop(t); }
           }
