@@ -210,6 +210,8 @@ function bridgeSoon(){
 // centre at an angle (inner wedge edges skewed -45°), not radially.
 // v566: the rotation is an iris — the outer ends stay put, only
 // the inner ends rotate, clockwise (+30°), as the aperture opens.
+// v568: the outer ends move too, counter-clockwise (-30°), while
+// the inner ends rotate clockwise — the two ends scissor apart.
 // Everything fades out after ~3.0s. Local items are
 // temporary and visible only to the current user, so there are no
 // scene writes, no duplicates across clients, no network sync — and
@@ -268,6 +270,8 @@ function bridgeSoon(){
 // v567: each hit has a visible impact — the shield swells +7% and
 // jolts in the slash direction (down-left on hit 1, down-right on
 // hit 2), peaking when the slashes land.
+// v568: the crack pops in instantly at the 1st hit (0.75s), thick
+// and near-black, so it reads as the 1st hit's mark.
 const LOCKON_FX_COLOR = '#00ff88';
 const LOCKON_FX_TEXT_STROKE = '#063b22';
 const SHREDDED_FX_COLOR = '#c8d2dc';
@@ -548,6 +552,10 @@ async function playLockOnFx(tokenId){
 // 1st hit, down-right on the 2nd), peaking when the slashes land,
 // so the claws are visibly breaking it. The halves inherit the
 // impact at the break, so the swap is seamless.
+// v568: the crack now pops in INSTANTLY at the 1st hit (0.75s) and
+// is thick and near-black, so it unmistakably reads as the 1st
+// hit's mark — in v567 it faded in slowly and thin, and the user
+// only noticed it at the 2nd hit, right before the break.
 // v564: the whole shield stayed visible after the break in v563 —
 // hiding it by opacity alone did not work (the same unexplained
 // opacity failure as the v561 Exposed shield). At the break the
@@ -631,7 +639,7 @@ async function playShreddedFx(tokenId){
     // v564: keep their ids — at the break they are hard-deleted, not
     // just hidden by opacity (in v563 they stayed visible after it).
     const shieldItem = sdk.buildPath().commands(pathCmds(SH)).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
-    const crackItem = sdk.buildPath().commands(crackCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor(SHREDDED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.02)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
+    const crackItem = sdk.buildPath().commands(crackCmds()).fillRule('nonzero').fillColor(SHREDDED_FX_COLOR).fillOpacity(0).strokeColor('#1a2027').strokeOpacity(0).strokeWidth(Math.max(4, size * 0.05)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build();
     const shieldCrackIds = [shieldItem.id, crackItem.id];
     addRole(shieldItem, { kind: 'shield' });
     addRole(crackItem, { kind: 'crack' });
@@ -703,7 +711,7 @@ async function playShreddedFx(tokenId){
       }
       const fo = fadeOut(t);
       const appear = easeOut(Math.min(1, t / 0.3));
-      const crackOp = t < 0.75 ? 0 : t < 1.35 ? Math.min(1, (t - 0.75) / 0.1) : 0;
+      const crackOp = t < 0.75 ? 0 : t < 1.35 ? 1 : 0; // v568: the crack pops in instantly at the 1st hit (no slow fade) — it must read as the 1st hit's mark, not the 2nd's
       // The impact: a +7% swell and a jolt in the slash direction
       // (down-left on hit 1, down-right on hit 2), peaking when the
       // slashes land.
@@ -838,12 +846,15 @@ async function playExposedFx(tokenId){
     // (clockwise, innerRot), like an iris: the blades are pinned
     // at the outer rim and their inner ends swing as the aperture
     // opens. The old whole-disc rotation (rot = -30°) is gone.
+    // v568: the outer ends move too now, counter-clockwise
+    // (outerRot), while the inner ends rotate clockwise — the two
+    // ends scissor apart as the aperture opens.
     const SKEW = -Math.PI / 4;
-    const wedgePts = (i, rad, innerRot) => {
-      const a0 = i * Math.PI / 4 + GAP, a1 = (i + 1) * Math.PI / 4 - GAP;
+    const wedgePts = (i, rad, innerRot, outerRot) => {
+      const b0 = i * Math.PI / 4 + GAP, b1 = (i + 1) * Math.PI / 4 - GAP;
       const pts = [];
-      for (let s = 0; s <= 3; s++){ const a = a0 + SKEW + innerRot + (a1 - a0) * s / 3; pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) }); }
-      for (let s = 3; s >= 0; s--){ const a = a0 + (a1 - a0) * s / 3; pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }); }
+      for (let s = 0; s <= 3; s++){ const a = b0 + SKEW + innerRot + (b1 - b0) * s / 3; pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) }); }
+      for (let s = 3; s >= 0; s--){ const a = b0 + outerRot + (b1 - b0) * s / 3; pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }); }
       return pts;
     };
     const pathCmds = pts => {
@@ -856,7 +867,7 @@ async function playExposedFx(tokenId){
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
     for (let i = 0; i < 8; i++){
-      addRole(sdk.buildPath().commands(pathCmds(wedgePts(i, size * 0.08, 0))).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'wedge', i });
+      addRole(sdk.buildPath().commands(pathCmds(wedgePts(i, size * 0.08, 0, 0))).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'wedge', i });
     }
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 4.6, th = fs * 1.5;
@@ -896,10 +907,12 @@ async function playExposedFx(tokenId){
       if (t >= 3.0){ stopExposedFx(tokenId); return; }
       const appear = easeOut(Math.min(1, t / 0.3));
       const crackOp = t < 0.4 ? 0 : Math.min(1, (t - 0.4) / 0.2);
-      // The inner ends rotate clockwise and the aperture opens over
-      // 0.6–1.8s, exposing the token; the outer ends stay put.
+      // The inner ends rotate clockwise and the outer ends
+      // counter-clockwise, and the aperture opens over 0.6–1.8s,
+      // exposing the token.
       const open = easeOut(Math.min(1, Math.max(0, (t - 0.6) / 1.2)));
       const innerRot = Math.PI / 6 * open; // +30°, clockwise (y grows down, so a growing angle turns clockwise)
+      const outerRot = -Math.PI / 6 * open; // -30°, counter-clockwise — the two ends scissor apart
       const ap = size * (0.08 + (0.45 - 0.08) * open);
       const fo = fadeOut(t);
       OBR.scene.local.updateItems(items, (drafts) => {
@@ -907,7 +920,7 @@ async function playExposedFx(tokenId){
           const r = roleById.get(d.id);
           if (!r) continue;
           if (r.kind === 'wedge'){
-            d.commands = pathCmds(wedgePts(r.i, ap, innerRot));
+            d.commands = pathCmds(wedgePts(r.i, ap, innerRot, outerRot));
             setFillOp(d, appear * fo);
             setStrokeOp(d, crackOp * fo);
           } else if (r.kind === 'text'){
