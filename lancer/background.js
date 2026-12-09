@@ -860,6 +860,16 @@ async function playShreddedFx(tokenId){
 // v570: two-tone — the sectors are yellow again and the centre disc
 // is orange, like the rays. The v569 inversion is partly reverted
 // (the wedges are filled), the disc stays (now orange).
+// v572: the centre disc has NO fill anymore and the wedge outlines
+// are gone entirely — the user saw the outlines were not drawn at
+// the start (the sectors were separated by slits that already
+// looked good) and only appeared during the animation. Now the
+// effect is 8 yellow sectors with no outline, separated by thin
+// slits (the 1.5° gaps) where the token shows through, and the
+// aperture in the middle is a real transparent hole (the wedges'
+// inner radius) that opens 0.08 → 0.30. The disc item and the
+// circlePts helper are gone; the wedge strokes (crackOp,
+// setStrokeOp) are gone too.
 // v559–v562: the old design was a heater shield that shattered into
 // shards (v559 4 equal shards, v560 5 irregular, v561 two hits with
 // 8 shards and burnt orange, v562 hard-delete at the shatter).
@@ -898,12 +908,13 @@ async function playExposedFx(tokenId){
     if (!(size > 0)) return;
     const minY = b.min.y;
     const gap = size * 0.07, arm = size * 0.22; // text sits where LOCK ON sits
-    // The disc: a yellow centre circle (the diaphragm) with 8
-    // triangular wedges around it, cut by sun-ray cracks, as in the
-    // icon. The wedges are yellow (v570) and the centre disc is
-    // orange, like the rays (v570). Outer radius 0.55 token sizes.
-    // The inner radius is the centre disc: it starts at 0.08 and
-    // opens to 0.30 token sizes (v569: not as wide as the old 0.45).
+    // The effect: 8 yellow triangular sectors around a transparent
+    // centre hole (the diaphragm), as in the icon. The sectors have
+    // NO outline (v572) — they are separated only by thin slits
+    // (the 1.5° gaps) where the token shows through. Outer radius
+    // 0.55 token sizes. The inner radius is the aperture: it starts
+    // at 0.08 and opens to 0.30 token sizes (v569: not as wide as
+    // the old 0.45), and the token shows through the hole.
     const R = size * 0.55, GAP = Math.PI / 180 * 1.5;
     // v565: the rays meet the centre AT AN ANGLE, as in the icon —
     // each ray's line is offset from the centre (a pinwheel), it
@@ -931,23 +942,15 @@ async function playExposedFx(tokenId){
       cmds.push([5]);
       return cmds;
     };
-    // A circle as a Path (24 points) — the yellow centre disc, whose
-    // radius is the aperture and grows as it opens.
-    const circlePts = (r, n) => {
-      const pts = [];
-      for (let k = 0; k < n; k++){ const a = k / n * Math.PI * 2; pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }); }
-      return pts;
-    };
+    // v572: circlePts is gone with the centre disc — the aperture
+    // is the hole inside the wedges' inner radius now.
     const items = [];
     const roleById = new Map();
     const addRole = (item, role) => { items.push(item); roleById.set(item.id, role); };
-    // The yellow centre disc first (bottom), then the 8 wedges (the
-    // ray strokes draw over it).
-    // v570: the centre disc is ORANGE now, like the rays
-    // (EXPOSED_FX_TEXT_STROKE), and the sectors are yellow.
-    addRole(sdk.buildPath().commands(pathCmds(circlePts(size * 0.08, 24))).fillRule('nonzero').fillColor(EXPOSED_FX_TEXT_STROKE).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'disc' });
+    // The 8 wedges only (v572: no centre disc, no outlines) — the
+    // sectors are yellow fill with no stroke, separated by slits.
     for (let i = 0; i < 8; i++){
-      addRole(sdk.buildPath().commands(pathCmds(wedgePts(i, size * 0.08, 0, 0))).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_TEXT_STROKE).strokeOpacity(0).strokeWidth(Math.max(2, size * 0.015)).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'wedge', i });
+      addRole(sdk.buildPath().commands(pathCmds(wedgePts(i, size * 0.08, 0, 0))).fillRule('nonzero').fillColor(EXPOSED_FX_COLOR).fillOpacity(0).strokeColor(EXPOSED_FX_COLOR).strokeOpacity(0).strokeWidth(0).strokeDash([]).layer('ATTACHMENT').locked(true).disableHit(true).build(), { kind: 'wedge', i });
     }
     const fs = Math.max(28, Math.round(size * 0.32));
     const tw = fs * 4.6, th = fs * 1.5;
@@ -969,46 +972,35 @@ async function playExposedFx(tokenId){
       if (Array.isArray(st)){ for (const s of st){ if (!s) continue; if (typeof s.strokeOpacity === 'number') s.strokeOpacity = o; if (typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
       else if (st && typeof st === 'object'){ if (typeof st.strokeOpacity === 'number') st.strokeOpacity = o; if (typeof st.fillOpacity === 'number') st.fillOpacity = o; }
     };
-    // Fill-only and stroke-only opacity: the disc fades in first,
-    // the cracks (the wedge strokes) appear after it.
+    // Fill-only opacity (v572: the wedge strokes are gone, so
+    // there is no stroke-only helper anymore).
     const setFillOp = (draft, o) => {
       const st = draft.style;
       if (Array.isArray(st)){ for (const s of st){ if (s && typeof s.fillOpacity === 'number') s.fillOpacity = o; } }
       else if (st && typeof st === 'object' && typeof st.fillOpacity === 'number') st.fillOpacity = o;
-    };
-    const setStrokeOp = (draft, o) => {
-      const st = draft.style;
-      if (Array.isArray(st)){ for (const s of st){ if (s && typeof s.strokeOpacity === 'number') s.strokeOpacity = o; } }
-      else if (st && typeof st === 'object' && typeof st.strokeOpacity === 'number') st.strokeOpacity = o;
     };
     const tick = () => {
       if (activeExposedFx.get(tokenId) !== state) return;
       const t = (performance.now() - start) / 1000;
       if (t >= 3.0){ stopExposedFx(tokenId); return; }
       const appear = easeOut(Math.min(1, t / 0.3));
-      const crackOp = t < 0.4 ? 0 : Math.min(1, (t - 0.4) / 0.2);
       // The inner ends rotate clockwise and the outer ends
-      // counter-clockwise, and the centre disc opens over 0.6–1.8s.
+      // counter-clockwise, and the aperture (the transparent hole
+      // inside the wedges) opens over 0.6–1.8s.
       const open = easeOut(Math.min(1, Math.max(0, (t - 0.6) / 1.2)));
       const innerRot = Math.PI / 6 * open; // +30°, clockwise (y grows down, so a growing angle turns clockwise)
       const outerRot = -Math.PI / 6 * open; // -30°, counter-clockwise — the two ends scissor apart
-      const ap = size * (0.08 + (0.30 - 0.08) * open); // v569: the centre disc opens to 0.30, not 0.45
+      const ap = size * (0.08 + (0.30 - 0.08) * open); // v569: the aperture opens to 0.30, not 0.45
       const fo = fadeOut(t);
       OBR.scene.local.updateItems(items, (drafts) => {
         for (const d of drafts){
           const r = roleById.get(d.id);
           if (!r) continue;
-          if (r.kind === 'disc'){
-            // The orange centre disc, growing as it opens.
-            d.commands = pathCmds(circlePts(ap, 24));
-            setFillOp(d, appear * fo);
-          } else if (r.kind === 'wedge'){
+          if (r.kind === 'wedge'){
             d.commands = pathCmds(wedgePts(r.i, ap, innerRot, outerRot));
-            // v570: the sectors are filled yellow again (the v569
-            // inversion left them unfilled); the token shows through
-            // only the gaps between the rays now.
+            // v572: yellow fill only, no outline — the sectors are
+            // separated by the slits between them.
             setFillOp(d, appear * fo);
-            setStrokeOp(d, crackOp * fo);
           } else if (r.kind === 'text'){
             if (d.text && d.text.style){ d.text.style.fillOpacity = pop(t); d.text.style.strokeOpacity = pop(t); }
           }
