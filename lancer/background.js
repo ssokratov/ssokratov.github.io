@@ -292,6 +292,19 @@ const SHREDDED_FX_TEXT_STROKE = '#39424e';
 const EXPOSED_FX_COLOR = '#ffd43b';
 const EXPOSED_FX_TEXT_STROKE = '#92400e';
 const LS_ANIMATIONS = 'lancer-tracker/animations';
+// v574: is this a phone? Same logic as obr-sync.js isPhoneDevice —
+// userAgentData.mobile (Chromium / Android WebView) or the classic
+// UA tokens. pointer:coarse is deliberately NOT used (true for
+// tablets too); an iPad reads as a desktop here.
+function isPhoneDevice(){
+  try {
+    if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+  } catch (e){}
+  try {
+    if (/Mobi|iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)) return true;
+  } catch (e){}
+  return false;
+}
 const bgLockOnSet = new Set(); // tokenIds with a lock-on marker, last pass
 const bgShreddedSet = new Set(); // tokenIds with a shredded marker, last pass
 const bgExposedSet = new Set(); // tokenIds with an exposed marker, last pass
@@ -301,8 +314,13 @@ const activeShreddedFx = new Map(); // tokenId -> { ids, timer, kill }
 const activeExposedFx = new Map(); // tokenId -> { ids, timer, kill }
 let fxSdkPromise = null;
 
+// v574: animations are ON by default, except on phones (OFF there,
+// as before). A stored value ('1'/'0') wins over the default.
 function animationsEnabled(){
-  try { return localStorage.getItem(LS_ANIMATIONS) === '1'; } catch (e){ return false; }
+  try {
+    const v = localStorage.getItem(LS_ANIMATIONS);
+    return v !== null ? v === '1' : !isPhoneDevice();
+  } catch (e){ return false; }
 }
 function getFxSdk(){
   if (!fxSdkPromise){

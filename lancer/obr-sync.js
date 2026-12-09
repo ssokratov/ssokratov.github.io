@@ -162,8 +162,8 @@ async function initObrSync(){
   // v513: auto-open defaults ON on phones (isPhoneDevice).
   let fullScreenOpt = true;
   let autoOpenOpt = isPhoneDevice();
-  // v548: Lock On animations — OFF by default.
-  let animationsOpt = false;
+  // v574: animations — ON by default, except on phones (OFF there, as before).
+  let animationsOpt = !isPhoneDevice();
   function isBlankSheet(){
     const pilot = (S.pilot && S.pilot.name) || '';
     const mech = (S.mech && S.mech.name) || '';
@@ -1119,8 +1119,12 @@ async function initObrSync(){
     const v = localStorage.getItem(LS_AUTOOPEN);
     autoOpenOpt = v !== null ? v === '1' : isPhoneDevice();
   } catch (e){}
-  // v548: animations — OFF unless explicitly '1'.
-  try { animationsOpt = localStorage.getItem(LS_ANIMATIONS) === '1'; } catch (e){}
+  // v574: animations — a stored value wins; with none yet, ON
+  // except on phones (OFF there, as before).
+  try {
+    const v = localStorage.getItem(LS_ANIMATIONS);
+    animationsOpt = v !== null ? v === '1' : !isPhoneDevice();
+  } catch (e){}
   applyOpenToggles();
   showObrBlock();
   // On open, pull the room state if it is newer than this sheet (another
