@@ -1401,10 +1401,10 @@
 <div class="footer-links">
   <a href="https://ssokratov.github.io/lancer/privacy.html">Privacy Policy</a><span class="sep" aria-hidden="true">·</span>
   <a href="https://ssokratov.github.io/lancer/terms.html">Terms of Service</a>
-  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v574</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
+  <span class="sep" aria-hidden="true">·</span><span class="dim global-version" style="color: var(--dim);">v575</span><span class="sep" aria-hidden="true">·</span><button type="button" class="toggle" id="langToggle" onclick="toggleLang()" aria-label="Language / Язык"><span class="lang-opt" data-lang="ru">RUS</span><span class="lang-opt" data-lang="en">ENG</span><span class="knob"></span></button>
 </div>
-<script src="./db.js?v=574"></script>
-<script src="./pilot_gear_db.js?v=574"></script>
+<script src="./db.js?v=575"></script>
+<script src="./pilot_gear_db.js?v=575"></script>
 <script>// Единый вид поиска (v25, v258 — полноэкранный вид вместо диалога): поиск вместо встроенных полей.
 // kind: weapon (ctx = индекс маунта), system, talent, trigger, license, frame.
 let searchKind = null, searchCtx = null, searchFrameAll = false, searchBrowse = false;
@@ -1949,16 +1949,16 @@ const PRESETS = [
     mounts:[{type:'Main',weapons:['Assault Rifle']},{type:'Flex',weapons:['Shotgun']},{type:'Heavy',weapons:['Thermal Lance']}],
     gear:['Assault Hardsuit','Medium A/C','Frag Grenades','Stims'] },
   { id:'tank',
-    ll:0, frame:'Sagarmatha',
+    ll:2, frame:'Tortuga', license:{name:'Tortuga', rank:2},
     role:{ru:'Танк', en:'Tank'},
-    roleDesc:{ru:'Держит удар и прикрывает', en:'Takes hits and covers allies'},
+    roleDesc:{ru:'Живая крепость', en:'Living fortress'},
     mech:'Стена', pilot:{name:'Илья Муромец', callsign:'Крепость', background:'Бывший телохранитель'},
-    hase:{hull:2, agility:0, systems:0, engineering:0},
-    talents:[{name:'Juggernaut',rank:1},{name:'Vanguard',rank:1},{name:'House Guard',rank:1}],
-    triggers:[{name:'Survive',bonus:2},{name:'Lead or Inspire',bonus:2},{name:'Threaten',bonus:2},{name:'Patch',bonus:2}],
-    systems:['Type-3 Projected Shield','Stable Structure','Personalizations'],
-    mounts:[{type:'Main',weapons:['Shotgun']},{type:'Flex',weapons:['Tactical Knife','Thermal Pistol']},{type:'Heavy',weapons:['Heavy Machine Gun']}],
-    gear:['Heavy Hardsuit','Light A/C','Patch','Nanite Spray'] },
+    hase:{hull:2, agility:0, systems:0, engineering:2},
+    talents:[{name:'Juggernaut',rank:2},{name:'Vanguard',rank:2},{name:'House Guard',rank:1}],
+    triggers:[{name:'Survive',bonus:4},{name:'Threaten',bonus:4},{name:'Lead or Inspire',bonus:2},{name:'Patch',bonus:2}],
+    systems:['Siege Ram','Type-3 Projected Shield','Stable Structure'],
+    mounts:[{type:'Main',weapons:['Deck-Sweeper Automatic Shotgun']},{type:'Heavy',weapons:['Daisy Cutter']}],
+    gear:['Heavy Hardsuit','Medium A/C','Patch','Stims'] },
   { id:'sniper',
     ll:0, frame:'Everest',
     role:{ru:'Снайпер', en:'Sniper'},
@@ -1989,7 +1989,7 @@ const PRESETS = [
     hase:{hull:2, agility:2, systems:0, engineering:0},
     talents:[{name:'Brutal',rank:2},{name:'Skirmisher',rank:2},{name:'Vanguard',rank:1}],
     triggers:[{name:'Get a Hold of Something',bonus:4},{name:'Assault',bonus:4},{name:'Survive',bonus:2},{name:'Threaten',bonus:2}],
-    systems:['Synthetic Muscle Netting','Rapid Burst Jump Jet System','Pattern-A Smoke Charges'],
+    systems:['Synthetic Muscle Netting','Rapid Burst Jump Jet System'],
     mounts:[{type:'Flex',weapons:['Tactical Knife','Thermal Pistol']},{type:'Main',weapons:['Chain Axe']},{type:'Heavy',weapons:['Nanocarbon Sword']}],
     gear:['Assault Hardsuit','Medium A/C','Frag Grenades','Stims'] },
   { id:'tokugawa',
@@ -2022,7 +2022,7 @@ const PRESETS = [
     hase:{hull:2, agility:0, systems:2, engineering:0},
     talents:[{name:'Hacker',rank:3},{name:'Technophile',rank:2}],
     triggers:[{name:'Hack or Fix',bonus:4},{name:'Investigate',bonus:4},{name:'Read a Situation',bonus:2},{name:'Invent or Create',bonus:2}],
-    systems:['Viral Logic Suite','Aggressive System Sync','Mesmer Charges','Metafold Carver','Servant-Class NHP','Pattern-A Smoke Charges'],
+    systems:['Viral Logic Suite','Aggressive System Sync','Mesmer Charges','Metafold Carver','Servant-Class NHP'],
     mounts:[{type:'Main/Aux',weapons:['Assault Rifle','Thermal Pistol']}],
     gear:['Light Hardsuit','Dataplating','Handheld Printer','Personal Drone'] },
   { id:'caliban',
@@ -2033,7 +2033,7 @@ const PRESETS = [
     hase:{hull:2, agility:2, systems:0, engineering:0},
     talents:[{name:'Brutal',rank:2},{name:'Skirmisher',rank:2},{name:'Vanguard',rank:1}],
     triggers:[{name:'Take Someone Out',bonus:4},{name:'Threaten',bonus:4},{name:'Survive',bonus:2},{name:'Get Somewhere Quickly',bonus:2}],
-    systems:['Hardpoint Reinforcement','Spike Charges','Type-3 Projected Shield'],
+    systems:['Hardpoint Reinforcement','Spike Charges'],
     mounts:[{type:'Heavy',weapons:['Hammer U-RPL']}],
     gear:['Heavy Hardsuit','Medium A/C','Frag Grenades','Stims'] },
   { id:'metalmark',
@@ -2044,7 +2044,7 @@ const PRESETS = [
     hase:{hull:2, agility:2, systems:0, engineering:0},
     talents:[{name:'Hunter',rank:2},{name:'Skirmisher',rank:2},{name:'Gunslinger',rank:1}],
     triggers:[{name:'Take Someone Out',bonus:4},{name:'Spot',bonus:4},{name:'Act Unseen or Unheard',bonus:2},{name:'Get Somewhere Quickly',bonus:2}],
-    systems:['Flash Charges','Reactive Weave','Pattern-A Smoke Charges','Manipulators'],
+    systems:['Flash Charges','Reactive Weave','Pattern-A Smoke Charges'],
     mounts:[{type:'Aux/Aux',weapons:['Shock Knife','Thermal Pistol']},{type:'Main',weapons:['Rail Rifle']},{type:'Heavy',weapons:['Heavy Charged Blade']}],
     gear:['Stealth Hardsuit','Light A/C','Camo Cloth','Antiphoton Visor'] },
   { id:'drake',
@@ -2055,8 +2055,8 @@ const PRESETS = [
     hase:{hull:2, agility:0, systems:0, engineering:2},
     talents:[{name:'Juggernaut',rank:2},{name:'Vanguard',rank:2},{name:'House Guard',rank:1}],
     triggers:[{name:'Survive',bonus:4},{name:'Threaten',bonus:4},{name:'Lead or Inspire',bonus:2},{name:'Patch',bonus:2}],
-    systems:['Argonaut Shield','Aegis Shield Generator','Type-3 Projected Shield'],
-    mounts:[{type:'Main',weapons:['Assault Rifle']},{type:'Main',weapons:['Shotgun']},{type:'Heavy',weapons:['Nanocarbon Sword']}],
+    systems:['Argonaut Shield','Aegis Shield Generator'],
+    mounts:[{type:'Main',weapons:['Assault Rifle']},{type:'Main',weapons:['Shotgun']},{type:'Heavy',weapons:['Heavy Charged Blade']}],
     gear:['Heavy Hardsuit','Medium A/C','Patch','Stims'] },
   { id:'lancaster',
     ll:2, frame:'Lancaster', license:{name:'Lancaster', rank:2},
@@ -2066,7 +2066,7 @@ const PRESETS = [
     hase:{hull:2, agility:0, systems:0, engineering:2},
     talents:[{name:'Engineer',rank:2},{name:'Vanguard',rank:2},{name:'House Guard',rank:1}],
     triggers:[{name:'Patch',bonus:4},{name:'Lead or Inspire',bonus:4},{name:'Survive',bonus:2},{name:'Hack or Fix',bonus:2}],
-    systems:['Cable Winch System','Restock Drone','MULE Harness','Whitewash Sealant Spray','Pattern-A Smoke Charges'],
+    systems:['Restock Drone','MULE Harness','Whitewash Sealant Spray','Pattern-A Smoke Charges'],
     mounts:[{type:'Main/Aux',weapons:['Assault Rifle','Thermal Pistol']}],
     gear:['Light Hardsuit','Handheld Printer','Nanite Spray','Extra Rations'] },
   { id:'atlas',
@@ -2077,8 +2077,8 @@ const PRESETS = [
     hase:{hull:2, agility:2, systems:0, engineering:0},
     talents:[{name:'Skirmisher',rank:2},{name:'Duelist',rank:2},{name:'Brutal',rank:1}],
     triggers:[{name:'Assault',bonus:4},{name:'Survive',bonus:4},{name:'Threaten',bonus:2},{name:'Apply Fists to Faces',bonus:2}],
-    systems:['Multi-Gear Maneuver System','Jäger Kunst I','Ricochet Blades'],
-    mounts:[{type:'Flex',weapons:['Tactical Knife','Thermal Pistol']},{type:'Main',weapons:['Chain Axe']}],
+    systems:['Jäger Kunst I','Ricochet Blades'],
+    mounts:[{type:'Flex',weapons:['Tactical Knife','Thermal Pistol']},{type:'Main',weapons:['Kraul Rifle']}],
     gear:['Light Hardsuit','Light A/C','Stims','Camo Cloth'] },
   { id:'sherman',
     ll:2, frame:'Sherman', license:{name:'Sherman', rank:2},
@@ -2088,7 +2088,7 @@ const PRESETS = [
     hase:{hull:2, agility:0, systems:0, engineering:2},
     talents:[{name:'Siege Specialist',rank:2},{name:'Heavy Gunner',rank:2},{name:'Demolitionist',rank:1}],
     triggers:[{name:'Blow Something Up',bonus:4},{name:'Assault',bonus:4},{name:'Spot',bonus:2},{name:'Take Someone Out',bonus:2}],
-    systems:['Reactor Stabilizer','Redundant Systems Upgrade'],
+    systems:['Reactor Stabilizer'],
     mounts:[{type:'Flex',weapons:['Tactical Knife','Thermal Pistol']},{type:'Main',weapons:['Mortar']},{type:'Heavy',weapons:['Howitzer']}],
     gear:['Light Hardsuit','Medium A/C','Stims','Thermite Charge'] }
 ];
@@ -7609,6 +7609,6 @@ document.querySelectorAll('.res[data-bar]').forEach(card => {
   renderBar();
 });
 </script>
-<script type="module" src="obr-sync.js?v=574"></script>
+<script type="module" src="obr-sync.js?v=575"></script>
 </body>
 </html>
